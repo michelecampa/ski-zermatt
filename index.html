@@ -111,10 +111,25 @@ button{cursor:pointer}
 <section id="stage" aria-label="3D map">
 <canvas id="gl"></canvas>
 <div id="labels"></div>
+<div id="me" hidden><i class="acc"></i><button class="dot" aria-label="You are here"></button></div>
 <div id="load"><div>Loading the mountain<br><span id="loadt">0 KB</span><div class="bar"><i id="loadb"></i></div></div></div>
 
 <style>
-#nfit{top:10px;right:10px}
+#nfit{top:10px;right:10px}#nloc{top:62px;right:10px}
+.fab.on{color:#0a84ff}.fab.wait svg{animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.25}}
+#me{position:absolute;left:0;top:0;width:0;height:0;z-index:2;pointer-events:none}
+#me[hidden]{display:none}
+#me .acc{position:absolute;left:0;top:0;border-radius:50%;background:rgba(10,132,255,.14);border:1px solid rgba(10,132,255,.4);transform:translate(-50%,-50%)}
+#me .dot{position:absolute;left:0;top:0;width:20px;height:20px;padding:0;border-radius:50%;background:#0a84ff;border:3px solid #fff;box-shadow:0 1px 5px #0007;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer}
+#me .dot::after{content:"";position:absolute;inset:-9px;border-radius:50%;border:2px solid #0a84ff;animation:ping 2s ease-out infinite}
+@keyframes ping{from{opacity:.8;transform:scale(.5)}to{opacity:0;transform:scale(1.6)}}
+.here{margin:12px 0 0;padding:10px 12px;border-radius:12px;background:var(--soft)}
+.here b{font:700 17px var(--cond)}
+.dest{display:grid;gap:6px;margin-top:6px}
+.dest button{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;min-height:46px;padding:6px 12px;border-radius:10px;border:1px solid var(--line);background:var(--soft);font-size:15px}
+.dest small{color:var(--muted);font-size:13px}
+.stop{margin-top:14px;height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--muted);font-weight:600}
 #find{top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;z-index:5}
 #q{width:100%;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 14px 0 40px;font-size:16px;box-shadow:0 2px 10px #0002;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='6.5' fill='none' stroke='%23889' stroke-width='2'/%3E%3Cpath d='M16 16l4.5 4.5' stroke='%23889' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:12px center;background-size:20px}
 #qres{list-style:none;margin:6px 0 0;padding:4px;background:var(--panel);border-radius:12px;box-shadow:0 8px 24px #0003;max-height:55dvh;overflow:auto}
@@ -153,6 +168,7 @@ button{cursor:pointer}
 .go .to{background:var(--acc2);border-color:var(--acc2);color:#fff}.go .to small{color:#ffe3f1}
 .lnk{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:2px;font-size:15px;text-align:left}
 </style>
+<button class="ov fab navui" id="nloc" aria-label="Show my location"><svg viewBox="0 0 24 24"><path d="M3 11l18-8-8 18-2-8z"/></svg></button>
 <button class="ov fab navui" id="nfit" aria-label="Show the whole route"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
 <div class="ov mapui" id="find"><input id="q" type="search" placeholder="Find a station, run or place to eat" autocomplete="off" aria-label="Find a station, run, peak or place to eat"><ul id="qres"></ul></div>
 <div class="ov mapui" id="chips" aria-label="Map layers">
@@ -166,6 +182,7 @@ button{cursor:pointer}
 <button data-l="labels" aria-pressed="true">Labels</button>
 </div>
 <div class="ov mapui" id="ctl">
+<button class="fab" id="loc" aria-label="Show my location"><svg viewBox="0 0 24 24"><path d="M3 11l18-8-8 18-2-8z"/></svg></button>
 <button class="fab" id="zin" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
 <button class="fab" id="zout" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
 <button class="fab" id="tilt" aria-label="Toggle top view">2D</button>
@@ -250,7 +267,7 @@ const SVG = {
   arrow: '<svg viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></svg>'
 };
 
-let NET, NODES, WAY, HUB = {}, HN = {}, OUT = [], IN = [], EDGES = [], HT, G;
+let NET, NODES, WAY, HUB = {}, HN = {}, OUT = [], IN = [], EDGES = [], HT, G, WARP, GPSN = -1;
 const store = (() => { try { return JSON.parse(localStorage.getItem('mskinav-m') || '{}'); } catch (e) { return {}; } })();
 const S = Object.assign({ view: 'map', mode: 'basic', base: 'jh', from: 'jh', to: null, layers: {} }, store);
 delete S.filter; delete S.prefer; delete S.start;
@@ -286,7 +303,8 @@ function buildGraph() {
   for (const [a, b] of NET.conns) add({ k: 'conn', a, b });
   for (const [a, b, m] of NET.walks) { add({ k: 'walk', a, b, m }); add({ k: 'walk', a: b, b: a, m }); }
   for (const w of WAY) w.lb = label(w);
-  if (S.from && !HUB[S.from]) S.from = S.base;
+  GPSN = NODES.length; NODES.push([0, 0, 0]); OUT.push([]); IN.push([]);
+  if (S.from && S.from !== 'gps' && !HUB[S.from]) S.from = S.base;
   if (S.to && !HUB[S.to]) S.to = null;
 }
 function nearHub(x, y) { let b = null, d = 1e9; for (const h of NET.hubs) { const q = (h.x - x) ** 2 + (h.y - y) ** 2; if (q < d) { d = q; b = h; } } return b; }
@@ -320,11 +338,13 @@ class Heap {
   }
 }
 // routes always use the runs that link the lifts, whatever the map shows
-function route(aId, bId, t0) {
-  const a = HUB[aId].node, b = HUB[bId].node;
+const route = (aId, bId, t0) => routeNodes(HUB[aId].node, HUB[bId].node, t0);
+// pre: edges already under way before node a (the rest of the run you are on)
+function routeNodes(a, b, t0, pre = []) {
+  let c0 = t0; for (const e of pre) c0 = cross(e, c0).end;
   const grades = new Set(FILTERS.all), prefer = 'fast', n = NODES.length;
   const cost = new Float64Array(n).fill(Infinity), clock = new Float64Array(n), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n);
-  cost[a] = 0; clock[a] = t0;
+  cost[a] = 0; clock[a] = c0;
   const hp = new Heap(); hp.push(0, a);
   while (hp.size) {
     const [c, u] = hp.pop();
@@ -341,7 +361,7 @@ function route(aId, bId, t0) {
   if (!done[b]) return null;
   const chain = [];
   for (let v = b; v !== a; v = EDGES[prev[v]].a) chain.unshift(EDGES[prev[v]]);
-  return steps(chain, t0, a);
+  return steps(pre.concat(chain), t0, pre.length ? pre[0].a : a);
 }
 function steps(chain, t0, a0) {
   const out = []; let c = t0;
@@ -769,6 +789,7 @@ function wants(l, nav) {
 const pri = l => l.rb ? -2 + l.rank * 0.2 : l.id === sel ? -5 : isEnd(l.id) ? -4 : (l.id && routeIds.has(l.id)) ? -1 : l.rank;
 function updateLabels(now) {
   const cv = $('#gl'), w = cv.clientWidth, h = cv.clientHeight, nav = S.view === 'nav';
+  drawMe(w, h);
   const items = LB.concat(RB);
   if (now - lastOcc > 200) {
     lastOcc = now;
@@ -947,18 +968,18 @@ function foodNear(x, y, r) { return NET.food.map(f => ({ f, d: Math.hypot(f.x - 
 // what the route ends become after tapping "from here" or "to here"
 function nextEnds(kind, id) {
   let from = S.from, to = S.to;
-  if (kind === 'to') { to = id; if (!from || from === id) from = id === S.base ? null : S.base; }
+  if (kind === 'to') { to = id; if (locReady()) from = 'gps'; else if (!from || from === id) from = id === S.base ? null : S.base; }
   else { from = id; if (to === id) to = null; }
   return { from, to };
 }
 function goHTML(toId, fromId, note) {
   const t = nextEnds('to', toId), f = nextEnds('from', fromId);
   return (note ? `<p class="gnote">${note}</p>` : '') + `<div class="go">
-    <button class="fr" data-g="from"${fromId ? '' : ' disabled'}><b>Route from here</b><small>${!fromId ? 'no station below this run' : f.to ? 'to ' + esc(HUB[f.to].name) : 'then pick where to go'}</small></button>
-    <button class="to" data-g="to"><b>Route to here</b><small>${t.from ? 'from ' + esc(HUB[t.from].name) : 'then pick a start'}</small></button></div>`;
+    <button class="fr" data-g="from"${fromId ? '' : ' disabled'}><b>Route from here</b><small>${!fromId ? 'no station below this run' : f.to ? 'to ' + esc(endName(f.to)) : 'then pick where to go'}</small></button>
+    <button class="to" data-g="to"><b>Route to here</b><small>${t.from ? 'from ' + esc(endName(t.from)) : 'then pick a start'}</small></button></div>`;
 }
 function showSheet(html, toId, fromId) {
-  sheet.innerHTML = '<button class="x" aria-label="Close">×</button>' + html;
+  sheet.innerHTML = '<button class="x" aria-label="Close">×</button>' + html; sheet.dataset.kind = '';
   sheet.hidden = false; sheet.scrollTop = 0; $('#toast').hidden = true;
   sheet.querySelector('.x').onclick = closeSheet;
   sheet.querySelector('[data-g=to]').onclick = () => act('to', toId);
@@ -976,7 +997,7 @@ function act(kind, id) {
   const e = nextEnds(kind, id);
   S.from = e.from; S.to = e.to; save(); closeSheet(); headOpen = false;
   if (S.from && S.to) setView('nav');
-  else { renderNav(false); toast(kind === 'from' ? `Starting at ${HUB[id].name}. Now tap where you want to go.` : `Going to ${HUB[id].name}. Now tap where you start.`); }
+  else { renderNav(false); toast(kind === 'from' ? `Starting at ${endName(id)}. Now tap where you want to go.` : `Going to ${HUB[id].name}. Now tap where you start.`); }
 }
 const li = (dot, txt, meta) => `<li>${dot}<span>${txt}</span><span>${meta || ''}</span></li>`;
 const hubLink = h => `<button class="lnk" data-h="${h.id}">${esc(h.name)}</button>`;
@@ -1028,7 +1049,164 @@ function renderPill() {
   const p = $('#rpill');
   p.hidden = !(CUR && sheet.hidden && $('#toast').hidden);
   if (p.hidden) return;
-  p.innerHTML = `<span class="ico">${SVG.flag}</span><span><b>To ${esc(HUB[S.to].name)}</b><small>${dur(CUR.t1 - CUR.t0)} · from ${esc(HUB[S.from].name)}</small></span><span class="gob">Go</span>`;
+  p.innerHTML = `<span class="ico">${SVG.flag}</span><span><b>To ${esc(HUB[S.to].name)}</b><small>${dur(CUR.t1 - CUR.t0)} · from ${esc(endName(S.from))}</small></span><span class="gob">Go</span>`;
+}
+
+/* ---------- live location ---------- */
+const LOC = { on: false, watch: null, fix: null, where: null, fake: null, center: false, routedAt: null, lastRoute: 0 };
+// GPS -> the model's coordinates: the same thin-plate spline that placed the runs and lifts on the relief
+function toReal(lat, lon) { return [(lon - WARP.lon0) * WARP.kx, (lat - WARP.lat0) * WARP.ky]; }
+function toModel(p) {
+  const n = WARP.c.length; let dx = 0, dy = 0;
+  for (let i = 0; i < n; i++) { const r = Math.hypot(p[0] - WARP.c[i][0], p[1] - WARP.c[i][1]), f = r > 0 ? r * r * Math.log(r) : 0; dx += f * WARP.w[i][0]; dy += f * WARP.w[i][1]; }
+  const xh = [(p[0] - WARP.shift[0]) / WARP.scale[0], (p[1] - WARP.shift[1]) / WARP.scale[1]];
+  WARP.pow.forEach(([a, b], k) => { const m = xh[0] ** a * xh[1] ** b; dx += m * WARP.w[n + k][0]; dy += m * WARP.w[n + k][1]; });
+  return [p[0] + dx, p[1] + dy];
+}
+function nearSeg(x, y, P) {   // nearest point of a polyline: distance and the vertex that starts that piece
+  let bd = 1e9, bk = 0, bt = 0;
+  for (let k = 0; k < P.length - 1; k++) {
+    const ax = P[k][0], ay = P[k][1], dx = P[k + 1][0] - ax, dy = P[k + 1][1] - ay, L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0, d = Math.hypot(ax + t * dx - x, ay + t * dy - y);
+    if (d < bd) { bd = d; bk = k; bt = t; }
+  }
+  return { d: bd, k: bk, t: bt };
+}
+// what you are on: a station, a run, a lift, or just near a station
+function whereAmI(lat, lon, acc) {
+  const real = toReal(lat, lon), km = Math.min(...WARP.c.map(c => Math.hypot(c[0] - real[0], c[1] - real[1])));
+  if (km > 2.5) return { kind: 'out', km };
+  const [x, y] = toModel(real), slack = Math.min(0.06, acc / 2000);
+  let hub = null, hd = 1e9; for (const h of NET.hubs) { const d = Math.hypot(h.x - x, h.y - y); if (d < hd) { hd = d; hub = h; } }
+  let run = null, rn = { d: 1e9 }; for (const w of WAY) if (w.grade !== 'itin') { const q = nearSeg(x, y, w.path); if (q.d < rn.d) { rn = q; run = w; } }
+  let lift = null, ln = { d: 1e9 }; for (const l of NET.lifts) { const q = nearSeg(x, y, l.path); if (q.d < ln.d) { ln = q; lift = l; } }
+  const base = { x, y, hub, hd, acc };
+  if (hd <= 0.1 + slack) return { ...base, kind: 'hub' };
+  if (rn.d <= 0.06 + slack && rn.d <= ln.d + 0.01) {
+    const P = run.path, i = rn.t > 0.5 ? rn.k + 1 : rn.k;
+    return { ...base, kind: 'run', w: run, i: Math.min(i, P.length - 1), alt: P[rn.k][2] + (P[rn.k + 1][2] - P[rn.k][2]) * rn.t };
+  }
+  if (ln.d <= 0.05 + slack) return { ...base, kind: 'lift', l: lift };
+  return { ...base, kind: 'near' };
+}
+function whereText(W) {
+  if (!W) return '';
+  const near = `${Math.max(50, Math.round(W.hd * 20) * 50)} m from ${esc(W.hub.name)}`;
+  return W.kind === 'hub' ? `At ${esc(W.hub.name)} · ${fa(W.hub.alt)}` : W.kind === 'run' ? `On <span class="rn"><i class="gd ${W.w.grade}"></i> ${esc(W.w.lb)}</span> · ≈ ${fa(W.alt)}`
+    : W.kind === 'lift' ? `On the ${esc(W.l.name)}${kn(W.l)}` : `Off the marked runs, ${near}`;
+}
+const locReady = () => !!(LOC.where && LOC.where.kind !== 'out');
+const locHub = () => locReady() ? (LOC.where.kind === 'lift' ? HN[LOC.where.l.b] : LOC.where.hub) : null;
+const meV = () => V(LOC.where.x, LOC.where.y, hAt(LOC.where.x, LOC.where.y) + 4);
+// centre on you; with the Map panel open, aim a little closer so the dot sits above the panel
+function focusMe(raise) {
+  const s = curSph(), dist = 3.2, off = offsetAt(dist, Math.min(Math.max(s.phi, 0.6), 1.0), s.theta);
+  const t = meV(); if (raise) t.addScaledVector(new THREE.Vector3(off.x, 0, off.z).normalize(), dist * 0.3);
+  flyTo(t, off);
+}
+// where a route from your position starts: the station you're at, the rest of the run you're on, or the nearest station
+function locStart() {
+  const W = LOC.where;
+  if (W.kind === 'run') {
+    const segs = EDGES.filter(e => e.k === 'seg' && e.w === W.w);
+    const e = segs.find(e => e.i0 <= W.i && W.i < e.i1) || segs.find(e => e.i1 === W.i);
+    if (e) {
+      if (W.i >= e.i1) return { node: e.b, pre: [] };
+      const P = e.w.path; let km = Math.hypot(P[W.i][0] - W.x, P[W.i][1] - W.y);
+      for (let k = W.i; k < e.i1; k++) km += Math.hypot(P[k + 1][0] - P[k][0], P[k + 1][1] - P[k][1]);
+      NODES[GPSN] = [W.x, W.y, W.alt];
+      return { node: e.b, pre: [{ k: 'seg', a: GPSN, b: e.b, w: e.w, i0: W.i, i1: e.i1, km, drop: W.alt - P[e.i1][2] }] };
+    }
+  }
+  const h = locHub();
+  return { node: h.node, hub: h, pre: [] };
+}
+function startWatch() {
+  if (LOC.watch !== null || !navigator.geolocation) return;
+  LOC.watch = navigator.geolocation.watchPosition(onFix, onFixError, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+}
+function stopWatch() { if (LOC.watch !== null) navigator.geolocation.clearWatch(LOC.watch); LOC.watch = null; }
+function startLoc(center) {
+  LOC.on = true; LOC.center = center; locButtons();
+  if (LOC.fake) { onFix({ coords: { latitude: LOC.fake[0], longitude: LOC.fake[1], accuracy: 10 } }); return; }
+  if (!navigator.geolocation) { LOC.on = false; locButtons(); toast('This browser can’t share your location.'); return; }
+  startWatch();
+}
+function stopLoc() {
+  stopWatch(); LOC.on = false; LOC.fix = LOC.where = null; locButtons(); $('#me').hidden = true;
+  if (S.from === 'gps') { S.from = S.base; save(); renderNav(false); }
+}
+function locButtons() { for (const b of [$('#loc'), $('#nloc')]) { b.classList.toggle('on', LOC.on && !!LOC.fix); b.classList.toggle('wait', LOC.on && !LOC.fix); } }
+function onFixError(err) {
+  if (LOC.fix) return;   // keep the last good position
+  stopLoc();
+  toast(err.code === 1 ? 'Location is blocked. Allow it for Safari websites in Settings → Privacy & Security → Location Services, then try again.' : 'No GPS fix yet. Try again with a clear view of the sky.');
+}
+function onFix(pos) {
+  const c = pos.coords, first = !LOC.fix;
+  LOC.fix = c; LOC.where = whereAmI(c.latitude, c.longitude, c.accuracy || 30);
+  locButtons();
+  if (LOC.where.kind === 'out') {
+    $('#me').hidden = true;
+    if (first) toast(`You’re about ${LOC.where.km < 10 ? LOC.where.km.toFixed(1) : Math.round(LOC.where.km)} km from the ski area. The blue dot appears once you’re on the mountain.`);
+  } else {
+    $('#me').hidden = false;
+    if (first && LOC.center) { focusMe(S.view === 'map'); if (S.view === 'map') locSheet(); }
+  }
+  // keep a route that starts from you up to date as you move
+  if (S.from === 'gps' && S.view === 'nav') {
+    const moved = !LOC.routedAt || !locReady() || Math.hypot(LOC.where.x - LOC.routedAt[0], LOC.where.y - LOC.routedAt[1]) > 0.04;
+    if (first || (moved && performance.now() - LOC.lastRoute > 4000)) { LOC.lastRoute = performance.now(); renderNav(first); }
+  }
+  if (!sheet.hidden && sheet.dataset.kind === 'me') locSheet(true);
+}
+function locButton() {
+  if (!LOC.on) return startLoc(true);
+  if (!LOC.fix) return toast('Still looking for a GPS fix…');
+  if (!locReady()) return toast(`You’re about ${Math.round(LOC.where.km)} km from the ski area.`);
+  focusMe(S.view === 'map');
+  if (S.view === 'map') locSheet();
+}
+const vme = new THREE.Vector3(), vme2 = new THREE.Vector3();
+let meEl = null;
+function drawMe(w, h) {
+  const el = meEl || (meEl = $('#me'));
+  if (!locReady()) return;
+  vme.copy(meV()).project(camera);
+  if (vme.z >= 1) { el.style.transform = 'translate(-999px,-999px)'; return; }
+  const x = (vme.x * 0.5 + 0.5) * w, y = (-vme.y * 0.5 + 0.5) * h;
+  vme2.copy(meV()); vme2.x += Math.max(0.005, (LOC.fix.accuracy || 10) / 1000); vme2.project(camera);
+  const r = Math.min(140, Math.max(12, Math.hypot((vme2.x * 0.5 + 0.5) * w - x, (-vme2.y * 0.5 + 0.5) * h - y)));
+  el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+  const a = el.firstElementChild; a.style.width = a.style.height = (2 * r).toFixed(0) + 'px';
+}
+// Map tab: where you are and where you can go from here
+function locSheet(refresh) {
+  if (!locReady()) return;
+  const W = LOC.where, st = locStart(), node = st.node;
+  sel = null; if (hl) { paintPistes(null); hl = false; }
+  const fromHub = st.hub;
+  const goes = new Map();   // hub id -> how you get there
+  const add = (h, how) => { if (h && !goes.has(h.id) && !(fromHub && h.id === fromHub.id)) goes.set(h.id, how); };
+  if (W.kind === 'run') { const hs = [...skiFrom(node, ALLG)].map(n => HN[n]).sort((a, b) => b.alt - a.alt); hs.slice(0, 5).forEach(h => add(h, `<i class="gd ${W.w.grade}"></i>`)); if (HN[node]) add(HN[node], `<i class="gd ${W.w.grade}"></i>`); }
+  else {
+    for (const e of OUT[node]) if (e.k === 'lift' && !e.closed) add(HN[e.b], '<i class="gd lift"></i>');
+    for (const w of waysFrom(node)) for (const h of leadsTo(node, w)) add(h, `<i class="gd ${w.grade}"></i>`);
+    for (const e of OUT[node]) if (e.k === 'down' && !e.closed) add(HN[e.b], '<i class="gd lift"></i>');
+  }
+  const list = [...goes.entries()].slice(0, 8);
+  sheet.innerHTML = `<button class="x" aria-label="Close">×</button><h3>You are here</h3>
+    <p class="sub">${whereText(W)}${LOC.fake ? ' · preview position' : ` · GPS ±${Math.round(W.acc)} m`}</p>
+    ${W.kind === 'lift' ? `<p class="gnote">Routes start from the top, <b>${esc(HN[W.l.b].name)}</b>.</p>` : W.kind === 'near' ? `<p class="gnote">Routes start from the nearest station, <b>${esc(W.hub.name)}</b>.</p>` : ''}
+    <div class="go"><button class="to" data-g="from" style="grid-column:1/-1"><b>Route from my location</b><small>${S.to && S.to !== (fromHub && fromHub.id) ? 'to ' + esc(HUB[S.to].name) : 'then pick where to go'}</small></button></div>
+    ${list.length ? `<h4>${W.kind === 'run' ? 'Ski on to' : 'From here you can reach'}</h4><div class="dest">${list.map(([id, how]) => `<button data-r="${id}">${how}<span>${esc(HUB[id].name)}</span><small>${fa(HUB[id].alt)}</small></button>`).join('')}</div>` : ''}
+    <button class="stop" data-g="stop">Stop sharing location</button>`;
+  sheet.dataset.kind = 'me'; sheet.hidden = false; if (!refresh) sheet.scrollTop = 0; $('#toast').hidden = true;
+  sheet.querySelector('.x').onclick = closeSheet;
+  sheet.querySelector('[data-g=from]').onclick = () => act('from', 'gps');
+  sheet.querySelector('[data-g=stop]').onclick = () => { closeSheet(); stopLoc(); };
+  sheet.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { S.from = 'gps'; S.to = b.dataset.r; save(); closeSheet(); headOpen = false; setView('nav'); });
+  renderPill();
 }
 
 /* ---------- Navigate tab ---------- */
@@ -1108,6 +1286,12 @@ function renderNav(fit) {
   syncEnds();
   const box = $('#list');
   CUR = null; clearRoute();
+  if (S.from === 'gps' && S.to) {
+    const msg = !LOC.on ? ['Your location is off', 'Tap the arrow on the map to share your location, or pick a start above.']
+      : !LOC.where ? ['Finding your location…', 'This takes a few seconds outdoors. The route appears as soon as there is a GPS fix.']
+      : LOC.where.kind === 'out' ? ['You’re away from the slopes', `You’re about ${LOC.where.km < 10 ? LOC.where.km.toFixed(1) : Math.round(LOC.where.km)} km from the ski area. Routes from your location work once you’re on the mountain.`] : null;
+    if (msg) { box.innerHTML = `<div class="empty"><h2>${msg[0]}</h2><p>${msg[1]}</p></div>`; renderPill(); return; }
+  }
   if (!S.from || !S.to || S.from === S.to) {
     const missing = !S.from ? 'start' : 'destination';
     box.innerHTML = `<div class="empty"><h2>${!S.from ? 'Where do you start?' : 'Where to?'}</h2><p>Tap a place on the Map tab and choose “Route ${!S.from ? 'from' : 'to'} here”, or pick a ${missing}:</p>
@@ -1115,16 +1299,18 @@ function renderNav(fit) {
     box.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (!S.from) S.from = b.dataset.q; else S.to = b.dataset.q; save(); headOpen = false; renderNav(true); });
     renderPill(); return;
   }
-  const r = route(S.from, S.to, startMin());
+  const st = S.from === 'gps' ? locStart() : null;
+  if (st && st.hub && st.hub.id === S.to) { box.innerHTML = `<div class="empty"><h2>You’re here</h2><p>You’re already at ${esc(HUB[S.to].name)}.</p></div>`; renderPill(); return; }
+  const r = st ? routeNodes(st.node, HUB[S.to].node, startMin(), st.pre) : route(S.from, S.to, startMin());
   if (!r) {
-    box.innerHTML = `<div class="empty"><h2>No route</h2><p>There is no connection from ${esc(HUB[S.from].name)} to ${esc(HUB[S.to].name)} on this map.</p></div>`;
+    box.innerHTML = `<div class="empty"><h2>No route</h2><p>There is no connection from ${esc(endName(S.from))} to ${esc(HUB[S.to].name)} on this map.</p></div>`;
     renderPill(); return;
   }
-  CUR = r;
+  CUR = r; LOC.routedAt = locReady() ? [LOC.where.x, LOC.where.y] : null;
   box.innerHTML = `<div class="sum"><b>${dur(r.t1 - r.t0)}</b><span>${hm(r.t0)} → ${hm(r.t1)}</span></div>
     <div class="facts"><span>${r.ski.toFixed(1)} km skiing</span><span>${r.lifts} lift${r.lifts === 1 ? '' : 's'}</span><span>−${Math.round(r.drop).toLocaleString('en-US')} m</span><span>top ${fa(r.top)}</span></div>
     <svg class="prof" role="img" aria-label="Altitude profile"></svg>
-    <ol class="steps"><li class="st" data-k="-1"><span class="ico a"></span><div><p class="ti">Start at <b>${esc(HUB[S.from].name)}</b></p><p class="me">${fa(HUB[S.from].alt)}</p></div><time>${hm(r.t0)}</time></li>
+    <ol class="steps"><li class="st" data-k="-1"><span class="ico a"></span><div><p class="ti">${S.from === 'gps' ? `Start from <b>your location</b>` : `Start at <b>${esc(HUB[S.from].name)}</b>`}</p><p class="me">${S.from === 'gps' ? whereText(LOC.where) : fa(HUB[S.from].alt)}</p></div><time>${hm(r.t0)}</time></li>
     ${r.steps.map(stepHTML).join('')}
     <li class="st" data-k="${r.steps.length}"><span class="ico">${SVG.flag}</span><div><p class="ti">Arrive at <b>${esc(HUB[S.to].name)}</b></p><p class="me">${fa(HUB[S.to].alt)}</p></div><time>${hm(r.t1)}</time></li></ol>
     ${warns(r)}<p class="foot">Runs and lifts © OpenStreetMap contributors, fitted to a modelled relief. Turn directions are approximate. Lift hours: Zermatt Bergbahnen timetable, 28 Nov–29 Jan. Check the official piste map on the day.</p>`;
@@ -1138,17 +1324,19 @@ function focusStep(k, scroll) {
   if (!CUR) return;
   const s = CUR.steps[k];
   if (s) fitView(stepPts(s), viewDir(), false, 1.6);
+  else if (k < 0 && S.from === 'gps') { if (locReady()) focusMe(false); }
   else { const h = HUB[k < 0 ? S.from : S.to]; focus(V(h.x, h.y, h.alt), 2.2); }
   document.querySelectorAll('.st').forEach(el => el.classList.toggle('on', +el.dataset.k === k));
   if (scroll) document.querySelector(`.st[data-k="${k}"]`)?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
 }
-function opts(selEl, val, ph) {
+function opts(selEl, val, ph, gps) {
   const groups = {};
   for (const h of NET.hubs) (groups[h.sector] ||= []).push(h);
-  selEl.innerHTML = `<option value="">${ph}</option>` + ['village', 'rothorn', 'gornergrat', 'glacier', 'cervinia'].filter(k => groups[k]).map(k => `<optgroup label="${esc(SECT[k])}">${groups[k].sort((a, b) => (a.rank > 3) - (b.rank > 3) || a.name.localeCompare(b.name)).map(h => `<option value="${h.id}">${esc(h.name)} · ${h.alt.toLocaleString('en-US')} m</option>`).join('')}</optgroup>`).join('');
+  selEl.innerHTML = `<option value="">${ph}</option>` + (gps ? '<option value="gps">📍 My location</option>' : '') + ['village', 'rothorn', 'gornergrat', 'glacier', 'cervinia'].filter(k => groups[k]).map(k => `<optgroup label="${esc(SECT[k])}">${groups[k].sort((a, b) => (a.rank > 3) - (b.rank > 3) || a.name.localeCompare(b.name)).map(h => `<option value="${h.id}">${esc(h.name)} · ${h.alt.toLocaleString('en-US')} m</option>`).join('')}</optgroup>`).join('');
   selEl.value = val || '';
 }
-const shortName = id => HUB[id].name.replace('Zermatt · ', '');
+const endName = id => id === 'gps' ? 'My location' : HUB[id].name;
+const shortName = id => endName(id).replace('Zermatt · ', '');
 function syncEnds() {
   $('#from').value = S.from || ''; $('#to').value = S.to || '';
   if (hasRoute()) { $('#mfrom').textContent = shortName(S.from); $('#mto').textContent = shortName(S.to); }
@@ -1173,7 +1361,7 @@ function bindSearch() {
     ...NET.food.map((f, k) => ({ n: f.name, sub: f.kind, go: () => { focus(FOODV[k], 3); foodSheet(f); } })),
     ...NET.peaks.map(p => ({ n: p.name, sub: p.alt.toLocaleString('en-US') + ' m · peak', go: () => { closeSheet(); focus(V(p.x, p.y, p.alt), 6); } })),
     ...[...new Map(WAY.filter(w => w.name || w.ref).map(w => [w.lb + w.grade, w])).values()].map(w => ({ w, n: w.lb, sub: GNAME[w.grade] + ' run', go: () => { const m = w.path[Math.floor(w.path.length / 2)]; focus(V(m[0], m[1], m[2]), 3.5); runSheet(w); } }))];
-  const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const done = () => { q.value = ''; res.innerHTML = ''; q.blur(); };
   const draw = () => {
     const v = norm(q.value.trim());
@@ -1192,10 +1380,10 @@ function applyLayers() {
   applyView();
 }
 function bindUI() {
-  opts($('#from'), S.from, 'Choose a start…'); opts($('#to'), S.to, 'Choose a destination…');
-  $('#from').onchange = e => { S.from = e.target.value || null; save(); headOpen = false; renderNav(true); };
+  opts($('#from'), S.from, 'Choose a start…', true); opts($('#to'), S.to, 'Choose a destination…');
+  $('#from').onchange = e => { S.from = e.target.value || null; save(); headOpen = false; if (S.from === 'gps' && !LOC.on) startLoc(false); renderNav(true); };
   $('#to').onchange = e => { S.to = e.target.value || null; save(); headOpen = false; renderNav(true); };
-  $('#swap').onclick = () => { [S.from, S.to] = [S.to, S.from]; save(); renderNav(true); };
+  $('#swap').onclick = () => { if (S.from === 'gps') { S.from = S.to; S.to = locHub() ? locHub().id : null; } else [S.from, S.to] = [S.to, S.from]; save(); renderNav(true); };
   $('#clear').onclick = () => { S.to = null; save(); headOpen = false; renderNav(false); };
   $('#rmini').onclick = () => setHead(true);
   $('#done').onclick = () => setHead(false);
@@ -1210,13 +1398,16 @@ function bindUI() {
   $('#zout').onclick = () => { const s = curSph(); flyTo(controls.target.clone(), offsetAt(Math.min(42, s.radius * 1.5), s.phi, s.theta)); };
   $('#tilt').onclick = () => { const s = curSph(); const top = s.phi > 0.2; flyTo(controls.target.clone(), offsetAt(s.radius * (top ? 1.15 : 0.9), top ? 0.02 : 0.95, s.theta)); $('#tilt').textContent = top ? '3D' : '2D'; };
   $('#home').onclick = () => { home(false); $('#tilt').textContent = '2D'; };
+  $('#loc').onclick = $('#nloc').onclick = locButton;
+  $('#me .dot').onclick = () => { if (S.view === 'map') locSheet(); else focusMe(false); };
+  document.addEventListener('visibilitychange', () => { if (LOC.on && !LOC.fake) { if (document.hidden) stopWatch(); else startWatch(); } });
   bindSearch(); applyLayers();
 }
 
 (async () => {
   try {
-    const [nb, tb, xb] = await Promise.all([grab('net.json'), grab('terrain.json'), grab('texture.jpg')]);
-    NET = JSON.parse(await nb.text()); HT = JSON.parse(await tb.text()); G = NET.grid;
+    const [nb, tb, xb, wb] = await Promise.all([grab('net.json'), grab('terrain.json'), grab('texture.jpg'), grab('warp.json')]);
+    NET = JSON.parse(await nb.text()); HT = JSON.parse(await tb.text()); G = NET.grid; WARP = JSON.parse(await wb.text());
     const img = new Image(); img.src = URL.createObjectURL(xb); await img.decode();
     const tex = new THREE.Texture(img); tex.needsUpdate = true;
     buildGraph(); initGL(tex); makeLabels(); bindPick(); bindUI();
@@ -1226,6 +1417,9 @@ function bindUI() {
     renderNav(false);
     setView(S.view);
     requestAnimationFrame(tick);
+    const at = new URLSearchParams(location.search).get('at');   // ?at=lat,lon previews the location features anywhere
+    if (at && /^-?[\d.]+,-?[\d.]+$/.test(at)) LOC.fake = at.split(',').map(Number);
+    if (LOC.fake || S.from === 'gps') startLoc(S.view === 'map');
   } catch (e) {
     $('#load').innerHTML = '<p>The map could not load. Reload the page to try again.</p>';
     console.error(e);
