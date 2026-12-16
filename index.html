@@ -32,7 +32,7 @@ button{cursor:pointer}
 
 /* ---- shell ---- */
 #app{display:flex;flex-direction:column;height:100dvh;max-width:820px;margin:0 auto;background:var(--panel)}
-#stage{position:relative;overflow:hidden;background:linear-gradient(var(--sky1),var(--sky2) 70%);flex:0 0 40%}
+#stage{position:relative;overflow:hidden;background:linear-gradient(var(--sky1),var(--sky2) 70%);flex:0 0 44%}
 #app[data-view=map] #stage{flex:1 1 auto}
 #app[data-view=map] #rhead,#app[data-view=map] #list,#app[data-view=map] .navui{display:none}
 #app[data-view=nav] .mapui{display:none}
@@ -78,30 +78,33 @@ button{cursor:pointer}
 <div id="app" data-view="map">
 
 <style>
-#rhead{flex:none;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;border-bottom:1px solid var(--line);background:var(--panel)}
+#rhead{flex:none;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--line);background:var(--panel)}
+#rhead[data-open=false] #rfull,#rhead[data-open=true] #rmini{display:none}
+#rmini{display:flex;align-items:center;gap:7px;width:100%;height:38px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:0 10px;font-size:15px;font-weight:600;text-align:left}
+#rmini .nm{flex:1 1 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rmini .pin{position:static;transform:none;flex:none;width:10px;height:10px}#rmini .pin.a{border-width:2.5px}
+#rmini .ar{flex:none;color:var(--muted);font-weight:500}
+#rmini svg{flex:none;width:16px;height:16px;fill:none;stroke:var(--muted);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .ends{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px 8px}
 .end{position:relative;display:block}
 .end select{width:100%;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:0 12px 0 34px;font-size:16px;font-weight:500;appearance:none;-webkit-appearance:none;text-overflow:ellipsis}
 .pin{position:absolute;left:12px;top:50%;width:12px;height:12px;border-radius:50%;transform:translateY(-50%);pointer-events:none}
 .pin.a{border:3px solid var(--acc)}.pin.b{background:var(--acc)}
 #swap{grid-column:2;grid-row:1/3;align-self:center;width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);font-size:20px}
-.opts{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr) minmax(0,1.05fr) 38px;gap:6px;margin-top:8px}
-.opts select,.opts input,.opts button{height:38px;border-radius:19px;border:1px solid var(--line);background:var(--soft);padding:0 10px;font-size:16px;font-weight:600;width:100%}
-.opts select{appearance:none;-webkit-appearance:none;padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23889' stroke-width='1.8'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;background-size:11px}
-.opts button{color:var(--muted);padding:0;font-size:22px;line-height:1}
-.opts button[hidden]{visibility:hidden;display:block}
+.racts{display:flex;justify-content:space-between;align-items:center;margin-top:4px}
+.racts button{height:36px;border:0;background:none;padding:0 4px;font-size:15px;font-weight:600;color:var(--muted)}
+.racts #done{color:var(--acc)}
+.racts button[hidden]{visibility:hidden;display:block}
 </style>
-<header id="rhead">
+<header id="rhead" data-open="true">
+<button id="rmini" aria-expanded="false" aria-label="Change start or destination"><span class="pin a"></span><span class="nm" id="mfrom"></span><span class="ar">→</span><span class="pin b"></span><span class="nm" id="mto"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+<div id="rfull">
 <div class="ends">
 <label class="end"><span class="pin a"></span><select id="from" aria-label="Start"></select></label>
 <button id="swap" aria-label="Reverse the route">⇅</button>
 <label class="end"><span class="pin b"></span><select id="to" aria-label="Destination"></select></label>
 </div>
-<div class="opts">
-<select id="filter" aria-label="Runs to use"><option value="all">All runs</option><option value="br">Blue + red</option><option value="b">Blue only</option></select>
-<select id="prefer" aria-label="Route preference"><option value="fast">Fastest</option><option value="easy">Easiest</option></select>
-<input type="time" id="start" aria-label="Start time" value="09:00">
-<button id="clear" aria-label="Clear route">×</button>
+<div class="racts"><button id="clear">Clear route</button><button id="done">Done</button></div>
 </div>
 </header>
 
@@ -225,7 +228,6 @@ const VEX = 1.25, BASEALT = 1500;
 const wy = a => (a - BASEALT) / 1000 * VEX;
 const V = (x, y, a) => new THREE.Vector3(x, wy(a), -y);
 const fa = a => Math.round(a).toLocaleString('en-US') + ' m';
-const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
 const hm = m => { m = Math.round(m); return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
 const dur = m => { m = Math.round(m); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); };
 const SECT = { village: 'Zermatt village', rothorn: 'Sunnegga – Rothorn', gornergrat: 'Gornergrat – Hohtälli', glacier: 'Schwarzsee – Glacier Paradise', cervinia: 'Breuil-Cervinia' };
@@ -250,7 +252,8 @@ const SVG = {
 
 let NET, NODES, WAY, HUB = {}, HN = {}, OUT = [], IN = [], EDGES = [], HT, G;
 const store = (() => { try { return JSON.parse(localStorage.getItem('mskinav-m') || '{}'); } catch (e) { return {}; } })();
-const S = Object.assign({ view: 'map', mode: 'basic', base: 'jh', start: '09:00', filter: 'all', prefer: 'fast', from: 'jh', to: null, layers: {} }, store);
+const S = Object.assign({ view: 'map', mode: 'basic', base: 'jh', from: 'jh', to: null, layers: {} }, store);
+delete S.filter; delete S.prefer; delete S.start;
 S.layers = Object.assign({ food: true, blue: true, red: true, black: true, itin: true, lifts: true, labels: true }, S.layers);
 const save = () => { try { localStorage.setItem('mskinav-m', JSON.stringify(S)); } catch (e) {} };
 
@@ -296,9 +299,7 @@ function cross(e, c) {
   const l = e.l;
   let board;
   if (l.line === 'ggb') { const id = HN[e.a].id; board = e.k === 'lift' ? nextTrain(c, GGB_UP[id], 504) : nextTrain(c, GGB_DN[id], 545); }
-  else { board = c + l.wait; if (l.open && board < toMin(l.open)) board = toMin(l.open); }
-  const cl = e.k === 'down' ? (DOWNCLOSE[l.my] || l.close) : l.close;
-  if (cl && board > toMin(cl)) return null;
+  else board = c + l.wait;   // lifts are assumed open: only seasonal closures count
   return { board, end: board + l.ride };
 }
 function weight(e, dt, prefer) {
@@ -321,7 +322,7 @@ class Heap {
 // routes always use the runs that link the lifts, whatever the map shows
 function route(aId, bId, t0) {
   const a = HUB[aId].node, b = HUB[bId].node;
-  const grades = new Set(FILTERS[S.filter]), prefer = S.prefer, n = NODES.length;
+  const grades = new Set(FILTERS.all), prefer = 'fast', n = NODES.length;
   const cost = new Float64Array(n).fill(Infinity), clock = new Float64Array(n), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n);
   cost[a] = 0; clock[a] = t0;
   const hp = new Heap(); hp.push(0, a);
@@ -360,13 +361,13 @@ function steps(chain, t0, a0) {
     c = r.end;
   }
   const st = out.filter(s => !(s.k === 'piste' && !s.grade));
-  let ski = 0, drop = 0, top = NODES[a0][2], lifts = 0, italy = false, unknown = false;
+  let ski = 0, drop = 0, top = NODES[a0][2], lifts = 0, italy = false;
   for (const s of out) for (const e of s.edges) top = Math.max(top, NODES[e.a][2], NODES[e.b][2]);
   for (const s of st) {
     if (s.k === 'piste') { ski += s.km; drop += Math.max(0, s.drop); s.groups = runGroups(s); }
-    if (s.k === 'lift' || s.k === 'down') { lifts++; if (s.e.l.italy) italy = true; if (!s.e.l.open && s.e.l.line !== 'ggb') unknown = true; }
+    if (s.k === 'lift' || s.k === 'down') { lifts++; if (s.e.l.italy) italy = true; }
   }
-  return { steps: st, t0, t1: c, ski, drop, top, lifts, italy, unknown };
+  return { steps: st, t0, t1: c, ski, drop, top, lifts, italy };
 }
 
 /* ---------- runs and turns along a piste step ---------- */
@@ -973,7 +974,7 @@ function closeSheet() {
 }
 function act(kind, id) {
   const e = nextEnds(kind, id);
-  S.from = e.from; S.to = e.to; save(); closeSheet();
+  S.from = e.from; S.to = e.to; save(); closeSheet(); headOpen = false;
   if (S.from && S.to) setView('nav');
   else { renderNav(false); toast(kind === 'from' ? `Starting at ${HUB[id].name}. Now tap where you want to go.` : `Going to ${HUB[id].name}. Now tap where you start.`); }
 }
@@ -1034,10 +1035,8 @@ function renderPill() {
 let CUR = null;
 function warns(r) {
   const w = [];
-  if (r.italy) w.push('Italian lift hours are not in the Zermatt timetable. Check them in Cervinia, and head back towards Testa Grigia early in the afternoon.');
+  if (r.italy) w.push('This route uses Italian lifts. They close earlier than some Zermatt lifts, so head back towards Testa Grigia early in the afternoon.');
   if (r.steps.some(s => s.k === 'down' && s.e.l.my === 'L21')) w.push('The Glacier Ride II descent to Testa Grigia is not included in 1–2 day passes.');
-  if (r.unknown && !r.italy) w.push('Some lifts on this route have no hours in the timetable extract; they are assumed open.');
-  if (r.t1 > toMin('16:30')) w.push(`You finish at ${hm(r.t1)}, near the end of the lift day — most lifts close between 15:30 and 17:00.`);
   return w.length ? '<div class="warn">' + w.map(x => `<p>${esc(x)}</p>`).join('') + '</div>' : '';
 }
 function stepHTML(s, k) {
@@ -1057,7 +1056,7 @@ function stepHTML(s, k) {
     const l = s.e.l, w = s.board - s.t0;
     ic = `<span class="ico">${SVG.lift}</span>`;
     ti = s.k === 'lift' ? `Take the <b>${esc(l.name)}</b>${kn(l)}` : `Ride the <b>${esc(l.name)}</b> down`;
-    me = `to ${esc(end.name)}` + (s.edges.length > 1 ? ' via ' + s.edges.slice(0, -1).map(e => esc(HN[e.b].name)).join(', ') : '') + ` · ${dur(s.t1 - s.board)} ride` + (w >= 1 ? ` · ${l.line === 'ggb' ? 'train at ' + hm(s.board) : w > 3 ? 'waits until ' + hm(s.board) : 'wait ~' + Math.round(w) + ' min'}` : '') + (!l.open && l.line !== 'ggb' ? ' · hours not listed' : '');
+    me = `to ${esc(end.name)}` + (s.edges.length > 1 ? ' via ' + s.edges.slice(0, -1).map(e => esc(HN[e.b].name)).join(', ') : '') + ` · ${dur(s.t1 - s.board)} ride` + (w >= 1 ? ` · ${l.line === 'ggb' ? 'train at ' + hm(s.board) : 'wait ~' + Math.round(w) + ' min'}` : '');
   }
   return `<li class="st" data-k="${k}">${ic}<div><p class="ti">${ti}</p><p class="me">${me}</p>${extra}</div><time>${hm(s.t0)}</time></li>`;
 }
@@ -1096,6 +1095,15 @@ function drawProfile(svg) {
 }
 const pro = new ResizeObserver(es => es.forEach(e => drawProfile(e.target)));
 const QUICK = ['mgp', 'cer', 'gob', 'gor', 'rot', 'sch', 'tst', 'sun', 'fur'];
+function startMin() { const d = new Date(), m = d.getHours() * 60 + d.getMinutes(); return m >= 510 && m <= 990 ? m : 540; }
+let headOpen = false;
+const hasRoute = () => !!(S.from && S.to && S.from !== S.to);
+function setHead(open) {
+  headOpen = open;
+  const show = open || !hasRoute();
+  $('#rhead').dataset.open = show; $('#rmini').setAttribute('aria-expanded', show);
+  $('#done').hidden = !hasRoute(); $('#clear').hidden = !S.to;
+}
 function renderNav(fit) {
   syncEnds();
   const box = $('#list');
@@ -1104,12 +1112,12 @@ function renderNav(fit) {
     const missing = !S.from ? 'start' : 'destination';
     box.innerHTML = `<div class="empty"><h2>${!S.from ? 'Where do you start?' : 'Where to?'}</h2><p>Tap a place on the Map tab and choose “Route ${!S.from ? 'from' : 'to'} here”, or pick a ${missing}:</p>
       <div class="quick">${QUICK.filter(id => HUB[id] && id !== S.from && id !== S.to).map(id => `<button data-q="${id}"><span>${esc(HUB[id].name)}</span><small>${fa(HUB[id].alt)}</small></button>`).join('')}</div></div>`;
-    box.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (!S.from) S.from = b.dataset.q; else S.to = b.dataset.q; save(); renderNav(true); });
+    box.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (!S.from) S.from = b.dataset.q; else S.to = b.dataset.q; save(); headOpen = false; renderNav(true); });
     renderPill(); return;
   }
-  const r = route(S.from, S.to, toMin(S.start));
+  const r = route(S.from, S.to, startMin());
   if (!r) {
-    box.innerHTML = `<div class="empty"><h2>No route</h2><p>There is no way from ${esc(HUB[S.from].name)} to ${esc(HUB[S.to].name)} using ${S.filter === 'b' ? 'blue runs only' : S.filter === 'br' ? 'blue and red runs' : 'these runs'} when starting at ${esc(S.start)}. Try allowing more runs or an earlier start.</p></div>`;
+    box.innerHTML = `<div class="empty"><h2>No route</h2><p>There is no connection from ${esc(HUB[S.from].name)} to ${esc(HUB[S.to].name)} on this map.</p></div>`;
     renderPill(); return;
   }
   CUR = r;
@@ -1140,10 +1148,11 @@ function opts(selEl, val, ph) {
   selEl.innerHTML = `<option value="">${ph}</option>` + ['village', 'rothorn', 'gornergrat', 'glacier', 'cervinia'].filter(k => groups[k]).map(k => `<optgroup label="${esc(SECT[k])}">${groups[k].sort((a, b) => (a.rank > 3) - (b.rank > 3) || a.name.localeCompare(b.name)).map(h => `<option value="${h.id}">${esc(h.name)} · ${h.alt.toLocaleString('en-US')} m</option>`).join('')}</optgroup>`).join('');
   selEl.value = val || '';
 }
+const shortName = id => HUB[id].name.replace('Zermatt · ', '');
 function syncEnds() {
   $('#from').value = S.from || ''; $('#to').value = S.to || '';
-  $('#filter').value = S.filter; $('#prefer').value = S.prefer; $('#start').value = S.start;
-  $('#clear').hidden = !S.to;
+  if (hasRoute()) { $('#mfrom').textContent = shortName(S.from); $('#mto').textContent = shortName(S.to); }
+  setHead(headOpen);
 }
 
 /* ---------- views ---------- */
@@ -1184,13 +1193,14 @@ function applyLayers() {
 }
 function bindUI() {
   opts($('#from'), S.from, 'Choose a start…'); opts($('#to'), S.to, 'Choose a destination…');
-  $('#from').onchange = e => { S.from = e.target.value || null; save(); renderNav(true); };
-  $('#to').onchange = e => { S.to = e.target.value || null; save(); renderNav(true); };
+  $('#from').onchange = e => { S.from = e.target.value || null; save(); headOpen = false; renderNav(true); };
+  $('#to').onchange = e => { S.to = e.target.value || null; save(); headOpen = false; renderNav(true); };
   $('#swap').onclick = () => { [S.from, S.to] = [S.to, S.from]; save(); renderNav(true); };
-  $('#clear').onclick = () => { S.to = null; save(); renderNav(false); };
-  $('#filter').onchange = e => { S.filter = e.target.value; save(); renderNav(true); };
-  $('#prefer').onchange = e => { S.prefer = e.target.value; save(); renderNav(true); };
-  $('#start').onchange = e => { if (e.target.value) { S.start = e.target.value; save(); renderNav(false); } };
+  $('#clear').onclick = () => { S.to = null; save(); headOpen = false; renderNav(false); };
+  $('#rmini').onclick = () => setHead(true);
+  $('#done').onclick = () => setHead(false);
+  // times start from now during lift hours, so refresh them when the app comes back
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.view === 'nav' && hasRoute()) renderNav(false); });
   document.querySelectorAll('#bar button').forEach(b => b.onclick = () => setView(b.dataset.v));
   $('#nfit').onclick = () => { if (CUR) { fitView(CUR.pts, viewDir()); document.querySelectorAll('.st.on').forEach(el => el.classList.remove('on')); } };
   $('#rpill').onclick = () => setView('nav');
