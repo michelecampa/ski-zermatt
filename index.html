@@ -10,16 +10,16 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Ski Zermatt">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <meta name="claude:search" content="A phone-friendly 3D ski navigator for the Zermatt and Breuil-Cervinia ski area. The Navigate tab shows only the runs and lifts on your route, with run numbers, left and right turns at each junction, lift times and an altitude profile. The Map tab lets you explore every run, lift and mountain restaurant; tap any place to route from it or to it. Snow-white relief with magenta route lines and a bottom tab bar.">
 <style>
-@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/barlow-latin-400-normal.woff2) format("woff2")}
-@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(fonts/barlow-latin-500-normal.woff2) format("woff2")}
-@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/barlow-latin-600-normal.woff2) format("woff2")}
-@font-face{font-family:"Barlow Semi Condensed";font-weight:500;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-500-normal.woff2) format("woff2")}
-@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2")}
-@font-face{font-family:"Barlow Semi Condensed";font-weight:700;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(barlow-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(barlow-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(barlow-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:500;font-display:swap;src:url(barlow-semi-condensed-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(barlow-semi-condensed-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:700;font-display:swap;src:url(barlow-semi-condensed-latin-700-normal.woff2) format("woff2")}
 :root{color-scheme:light dark;--bg:light-dark(#eef3f7,#0a121c);--panel:light-dark(#ffffff,#111b27);--soft:light-dark(#f2f6f9,#172433);--ink:light-dark(#0f1d2b,#e6edf3);--muted:light-dark(#566879,#93a5b7);--line:light-dark(#dbe3ea,#243446);--acc:light-dark(#c4106c,#ff5aa8);--acc2:#c4106c;--acc-ink:#fff;--blue:#1d6ee0;--red:#de2430;--black:light-dark(#15191e,#e6edf3);--lift:light-dark(#2b3642,#c5d1dd);--itin:#e39a00;--sky1:light-dark(#c3d5e6,#060c15);--sky2:light-dark(#f1f5f9,#1a2839);--cond:"Barlow Semi Condensed",Barlow,system-ui,sans-serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -210,13 +210,13 @@ svg.prof text{font:500 12.5px Barlow,sans-serif;fill:var(--muted)}
 </nav>
 </div>
 
-<script src="lib/three.min.js"></script>
-<script src="lib/OrbitControls.js"></script>
-<script src="lib/lines/LineSegmentsGeometry.js"></script>
-<script src="lib/lines/LineGeometry.js"></script>
-<script src="lib/lines/LineMaterial.js"></script>
-<script src="lib/lines/LineSegments2.js"></script>
-<script src="lib/lines/Line2.js"></script>
+<script src="three.min.js"></script>
+<script src="OrbitControls.js"></script>
+<script src="LineSegmentsGeometry.js"></script>
+<script src="LineGeometry.js"></script>
+<script src="LineMaterial.js"></script>
+<script src="LineSegments2.js"></script>
+<script src="Line2.js"></script>
 <script>
 {
 const $ = s => document.querySelector(s);
@@ -1205,7 +1205,7 @@ function bindUI() {
 
 (async () => {
   try {
-    const [nb, tb, xb] = await Promise.all([grab('data/net.json'), grab('data/terrain.json'), grab('data/texture.jpg')]);
+    const [nb, tb, xb] = await Promise.all([grab('net.json'), grab('terrain.json'), grab('texture.jpg')]);
     NET = JSON.parse(await nb.text()); HT = JSON.parse(await tb.text()); G = NET.grid;
     const img = new Image(); img.src = URL.createObjectURL(xb); await img.decode();
     const tex = new THREE.Texture(img); tex.needsUpdate = true;
