@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Matterhorn ski navigator</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#c4106c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ski Zermatt">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<meta name="claude:search" content="A phone-friendly 3D ski navigator for the Zermatt and Breuil-Cervinia ski area. The Navigate tab shows only the runs and lifts on your route, with run numbers, left and right turns at each junction, lift times and an altitude profile. The Map tab lets you explore every run, lift and mountain restaurant; tap any place to route from it or to it. Snow-white relief with magenta route lines and a bottom tab bar.">
+<style>
+@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(fonts/barlow-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(fonts/barlow-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(fonts/barlow-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:500;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:700;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2")}
+:root{color-scheme:light dark;--bg:light-dark(#eef3f7,#0a121c);--panel:light-dark(#ffffff,#111b27);--soft:light-dark(#f2f6f9,#172433);--ink:light-dark(#0f1d2b,#e6edf3);--muted:light-dark(#566879,#93a5b7);--line:light-dark(#dbe3ea,#243446);--acc:light-dark(#c4106c,#ff5aa8);--acc2:#c4106c;--acc-ink:#fff;--blue:#1d6ee0;--red:#de2430;--black:light-dark(#15191e,#e6edf3);--lift:light-dark(#2b3642,#c5d1dd);--itin:#e39a00;--sky1:light-dark(#c3d5e6,#060c15);--sky2:light-dark(#f1f5f9,#1a2839);--cond:"Barlow Semi Condensed",Barlow,system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---- shell ---- */
+#app{display:flex;flex-direction:column;height:100dvh;max-width:820px;margin:0 auto;background:var(--panel)}
+#stage{position:relative;overflow:hidden;background:linear-gradient(var(--sky1),var(--sky2) 70%);flex:0 0 40%}
+#app[data-view=map] #stage{flex:1 1 auto}
+#app[data-view=map] #rhead,#app[data-view=map] #list,#app[data-view=map] .navui{display:none}
+#app[data-view=nav] .mapui{display:none}
+#gl{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
+#bar{flex:none;display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+#bar button{height:58px;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font:600 13.5px var(--cond);color:var(--muted)}
+#bar button[aria-selected=true]{color:var(--acc)}
+#bar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---- labels ---- */
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lb{position:absolute;left:0;top:0;white-space:nowrap;pointer-events:auto;cursor:pointer;font:600 13px/1.15 var(--cond);padding:3px 7px;border-radius:6px;background:color-mix(in srgb,var(--panel) 90%,transparent);color:var(--ink);box-shadow:0 1px 3px #0003;border:0;transition:opacity .15s}
+.lb small{font-weight:500;color:var(--muted);margin-left:5px;font-size:12.5px}
+.lb.k1{font-size:14px}
+.lb.on{background:var(--acc);color:var(--acc-ink)}.lb.on small{color:#ffe3f1}
+.lb.home{box-shadow:0 0 0 2px var(--acc)}
+.lb.ea{box-shadow:0 0 0 2px var(--acc2)}.lb.eb{background:var(--acc2);color:#fff}.lb.eb small{color:#ffe3f1}
+.lb.pk{background:none;box-shadow:none;color:light-dark(#23384c,#dfe8f1);font-weight:500;text-shadow:0 0 3px light-dark(#fff,#000),0 0 6px light-dark(#fff,#000);pointer-events:none}
+.lb.pk::before{content:"";display:inline-block;border:5px solid transparent;border-bottom:7px solid currentColor;border-top:0;margin-right:4px;vertical-align:1px}
+.lb.rb{padding:2px 7px;border-radius:7px;color:#fff;font:700 14px/1.2 var(--cond);box-shadow:0 0 0 2px #fff,0 2px 5px #0005;display:flex;align-items:center;gap:4px}
+.lb.rb.blue{background:var(--blue)}.lb.rb.red{background:var(--red)}.lb.rb.black{background:#15191e}.lb.rb.itin{background:var(--itin)}
+.lb.rb.lift{background:var(--acc2);font-size:13px;font-weight:600}
+.lb.rb svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.lb.hide{opacity:0;pointer-events:none}
+#load{position:absolute;inset:0;display:grid;place-items:center;font:600 18px var(--cond);color:var(--muted);text-align:center}
+#load .bar{width:200px;height:4px;background:var(--line);border-radius:2px;margin:10px auto 0;overflow:hidden}#load i{display:block;height:100%;width:0;background:var(--acc)}
+
+/* ---- shared bits ---- */
+.ov{position:absolute;z-index:3}
+.fab{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);box-shadow:0 2px 8px #0002;display:grid;place-items:center;font-weight:700;padding:0}
+.fab svg,.ico svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gd{display:inline-block;width:12px;height:12px;border-radius:3px;flex:none;transform:translateY(1px)}
+.gd.blue{background:var(--blue)}.gd.red{background:var(--red)}.gd.black{background:#15191e;box-shadow:0 0 0 1px light-dark(transparent,#8aa)}.gd.itin{background:var(--itin)}.gd.lift{background:var(--lift);border-radius:50%}.gd.walk{background:var(--muted);border-radius:50%}.gd.food{background:#b8432a}
+.badge{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:6px;color:#fff;font:700 14px/1 var(--cond);vertical-align:1px;margin-right:4px}
+.badge.blue{background:var(--blue)}.badge.red{background:var(--red)}.badge.black{background:#15191e;box-shadow:0 0 0 1px light-dark(transparent,#8aa)}.badge.itin{background:var(--itin)}
+.badge.dot{min-width:13px;width:13px;height:13px;padding:0;border-radius:3px;margin-right:6px;vertical-align:0}
+.ico{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;background:var(--acc2)}
+.ico.blue{background:var(--blue)}.ico.red{background:var(--red)}.ico.black{background:#15191e}.ico.itin{background:var(--itin)}.ico.walk{background:var(--muted)}
+.ico.a{background:var(--panel);border:3px solid var(--acc2);color:var(--acc2)}
+</style>
+</head>
+<body>
+<div id="app" data-view="map">
+
+<style>
+#rhead{flex:none;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;border-bottom:1px solid var(--line);background:var(--panel)}
+.ends{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px 8px}
+.end{position:relative;display:block}
+.end select{width:100%;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:0 12px 0 34px;font-size:16px;font-weight:500;appearance:none;-webkit-appearance:none;text-overflow:ellipsis}
+.pin{position:absolute;left:12px;top:50%;width:12px;height:12px;border-radius:50%;transform:translateY(-50%);pointer-events:none}
+.pin.a{border:3px solid var(--acc)}.pin.b{background:var(--acc)}
+#swap{grid-column:2;grid-row:1/3;align-self:center;width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);font-size:20px}
+.opts{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr) minmax(0,1.05fr) 38px;gap:6px;margin-top:8px}
+.opts select,.opts input,.opts button{height:38px;border-radius:19px;border:1px solid var(--line);background:var(--soft);padding:0 10px;font-size:16px;font-weight:600;width:100%}
+.opts select{appearance:none;-webkit-appearance:none;padding-right:28px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23889' stroke-width='1.8'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;background-size:11px}
+.opts button{color:var(--muted);padding:0;font-size:22px;line-height:1}
+.opts button[hidden]{visibility:hidden;display:block}
+</style>
+<header id="rhead">
+<div class="ends">
+<label class="end"><span class="pin a"></span><select id="from" aria-label="Start"></select></label>
+<button id="swap" aria-label="Reverse the route">⇅</button>
+<label class="end"><span class="pin b"></span><select id="to" aria-label="Destination"></select></label>
+</div>
+<div class="opts">
+<select id="filter" aria-label="Runs to use"><option value="all">All runs</option><option value="br">Blue + red</option><option value="b">Blue only</option></select>
+<select id="prefer" aria-label="Route preference"><option value="fast">Fastest</option><option value="easy">Easiest</option></select>
+<input type="time" id="start" aria-label="Start time" value="09:00">
+<button id="clear" aria-label="Clear route">×</button>
+</div>
+</header>
+
+<section id="stage" aria-label="3D map">
+<canvas id="gl"></canvas>
+<div id="labels"></div>
+<div id="load"><div>Loading the mountain<br><span id="loadt">0 KB</span><div class="bar"><i id="loadb"></i></div></div></div>
+
+<style>
+#nfit{top:10px;right:10px}
+#find{top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;z-index:5}
+#q{width:100%;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 14px 0 40px;font-size:16px;box-shadow:0 2px 10px #0002;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='6.5' fill='none' stroke='%23889' stroke-width='2'/%3E%3Cpath d='M16 16l4.5 4.5' stroke='%23889' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:12px center;background-size:20px}
+#qres{list-style:none;margin:6px 0 0;padding:4px;background:var(--panel);border-radius:12px;box-shadow:0 8px 24px #0003;max-height:55dvh;overflow:auto}
+#qres:empty{display:none}
+#qres button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:none;padding:10px;border-radius:8px;min-height:48px}
+#qres button:active,#qres button:focus{background:var(--soft)}#qres small{color:var(--muted);text-align:right}
+#chips{top:calc(64px + env(safe-area-inset-top));left:0;right:0;display:flex;gap:6px;overflow-x:auto;padding:0 10px 4px;scrollbar-width:none}
+#chips::-webkit-scrollbar{display:none}
+#chips button{flex:none;display:flex;gap:6px;align-items:center;height:34px;border-radius:17px;border:1px solid var(--line);background:var(--panel);box-shadow:0 2px 6px #0002;padding:0 12px;font-size:14px;font-weight:600}
+#chips button[aria-pressed=false]{opacity:.5}#chips button[hidden]{display:none}
+#chips #mchip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);opacity:1}
+#chips #mchip[aria-pressed=false]{opacity:1}
+#chips i{width:14px;height:4px;border-radius:2px;display:block}
+#ctl{right:10px;top:calc(110px + env(safe-area-inset-top));display:grid;gap:6px}
+#src{left:10px;bottom:6px;font-size:11px;color:var(--muted);text-shadow:0 0 3px var(--bg);margin:0}
+#rpill{left:10px;right:10px;bottom:24px;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 8px 8px 10px;border-radius:14px;border:0;background:var(--panel);box-shadow:0 6px 20px #0004;text-align:left}
+#rpill[hidden],#sheet[hidden],#toast[hidden]{display:none}
+#rpill b{display:block;font:700 17px/1.15 var(--cond);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rpill small{display:block;color:var(--muted);font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rpill .gob{height:40px;padding:0 16px;border-radius:10px;background:var(--acc);color:var(--acc-ink);display:grid;place-items:center;font-weight:700}
+#toast{left:12px;right:12px;bottom:24px;padding:12px 14px;border-radius:12px;background:light-dark(#0f1d2b,#e6edf3);color:light-dark(#fff,#0f1d2b);font-size:15px;box-shadow:0 6px 20px #0004;z-index:5}
+#sheet{left:0;right:0;bottom:0;max-height:64%;overflow:auto;overscroll-behavior:contain;background:var(--panel);border-radius:18px 18px 0 0;box-shadow:0 -6px 26px #0004;padding:6px 16px 18px;z-index:4}
+#sheet::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 8px}
+#sheet h3{margin:0;font:700 24px/1.08 var(--cond);padding-right:44px}
+#sheet .sub{margin:3px 0 0;color:var(--muted);font-size:15px}
+#sheet .x{position:absolute;top:6px;right:6px;width:44px;height:44px;border:0;background:none;font-size:26px;color:var(--muted)}
+#sheet h4{margin:16px 0 2px;font:600 15px var(--cond);color:var(--muted)}
+#sheet ul{list-style:none;margin:0;padding:0}
+#sheet li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:1px 10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+#sheet li span:last-child{grid-column:2;color:var(--muted);font-size:14px}#sheet li span:empty{display:none}
+#sheet p{font-size:15px}
+.gnote{margin:10px 0 0;color:var(--muted)}
+.go{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 2px}
+.go button{min-height:58px;border-radius:12px;border:1px solid var(--line);background:var(--soft);display:grid;align-content:center;justify-items:start;gap:1px;padding:6px 12px;text-align:left}
+.go b{font:700 17px/1.1 var(--cond)}.go small{font-size:13px;color:var(--muted);line-height:1.2}
+.go .to{background:var(--acc2);border-color:var(--acc2);color:#fff}.go .to small{color:#ffe3f1}
+.lnk{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;text-underline-offset:2px;font-size:15px;text-align:left}
+</style>
+<button class="ov fab navui" id="nfit" aria-label="Show the whole route"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+<div class="ov mapui" id="find"><input id="q" type="search" placeholder="Find a station, run or place to eat" autocomplete="off" aria-label="Find a station, run, peak or place to eat"><ul id="qres"></ul></div>
+<div class="ov mapui" id="chips" aria-label="Map layers">
+<button id="mchip" aria-pressed="false">All runs</button>
+<button data-l="blue" aria-pressed="true"><i style="background:var(--blue)"></i>Blue</button>
+<button data-l="red" aria-pressed="true"><i style="background:var(--red)"></i>Red</button>
+<button data-l="black" aria-pressed="true"><i style="background:#15191e;box-shadow:0 0 0 1px light-dark(transparent,#8aa)"></i>Black</button>
+<button data-l="itin" aria-pressed="true"><i style="background:repeating-linear-gradient(90deg,var(--itin) 0 4px,transparent 4px 6px)"></i>Ski routes</button>
+<button data-l="lifts" aria-pressed="true"><i style="background:var(--lift);height:2px"></i>Lifts</button>
+<button data-l="food" aria-pressed="true"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 2l6 5.5h-1.6V14H3.6V7.5H2z" fill="#7a4a2a"/><path d="M8 2l6 5.5H2z" fill="#b8432a"/></svg>Food</button>
+<button data-l="labels" aria-pressed="true">Labels</button>
+</div>
+<div class="ov mapui" id="ctl">
+<button class="fab" id="zin" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+<button class="fab" id="zout" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+<button class="fab" id="tilt" aria-label="Toggle top view">2D</button>
+<button class="fab" id="home" aria-label="Show the whole area"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6 10v10h12V10"/></svg></button>
+</div>
+<p class="ov mapui" id="src">© OpenStreetMap contributors</p>
+<button class="ov mapui" id="rpill" hidden></button>
+<div class="ov mapui" id="toast" role="status" hidden></div>
+<div class="ov mapui" id="sheet" hidden></div>
+</section>
+
+<style>
+#list{flex:1 1 60%;overflow:auto;overscroll-behavior:contain;background:var(--panel)}
+.sum{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:14px 16px 4px}
+.sum b{font:700 32px/1 var(--cond)}.sum span{color:var(--muted);font-size:15px}
+.facts{display:flex;flex-wrap:wrap;gap:6px;padding:4px 16px 0}
+.facts span{background:var(--soft);border-radius:8px;padding:3px 9px;font-size:14px}
+svg.prof{display:block;width:calc(100% - 24px);height:96px;margin:10px 12px 2px}
+svg.prof text{font:500 12.5px Barlow,sans-serif;fill:var(--muted)}
+.steps{list-style:none;margin:8px 0 0;padding:0}
+.st{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;padding:12px 16px;border-top:1px solid var(--line);cursor:pointer}
+.st.on{background:var(--soft);box-shadow:inset 3px 0 0 var(--acc)}
+.st .ti{margin:5px 0 0;font-size:16.5px;line-height:1.3}
+.st .me{margin:3px 0 0;font-size:14px;color:var(--muted)}
+.st time{font:600 15px var(--cond);color:var(--muted);padding-top:6px}
+.turns{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:7px}
+.turns li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:center;font-size:15.5px;line-height:1.3}
+.turns svg{width:20px;height:20px;fill:none;stroke:var(--muted);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.warn{margin:12px 16px 0;padding:10px 12px;border-radius:10px;background:light-dark(#fff1f6,#2a1420);border:1px solid light-dark(#f6c6da,#5b2440);font-size:14.5px}
+.warn p{margin:2px 0}
+.foot{margin:14px 16px 28px;font-size:13px;color:var(--muted)}
+.empty{padding:20px 16px}
+.empty h2{margin:0 0 4px;font:700 26px var(--cond)}
+.empty p{margin:0 0 12px;color:var(--muted)}
+.quick{display:flex;flex-wrap:wrap;gap:8px}
+.quick button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--soft);padding:6px 14px;text-align:left;display:grid}
+.quick small{color:var(--muted);font-size:13px}
+.btn{height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--soft);font-weight:600}
+</style>
+<section id="list" aria-live="polite"></section>
+
+<nav id="bar" role="tablist">
+<button role="tab" data-v="nav" aria-selected="false"><svg viewBox="0 0 24 24"><path d="M12 3l7 18-7-4-7 4z"/></svg>Navigate</button>
+<button role="tab" data-v="map" aria-selected="true"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg>Map</button>
+</nav>
+</div>
+
+<script src="lib/three.min.js"></script>
+<script src="lib/OrbitControls.js"></script>
+<script src="lib/lines/LineSegmentsGeometry.js"></script>
+<script src="lib/lines/LineGeometry.js"></script>
+<script src="lib/lines/LineMaterial.js"></script>
+<script src="lib/lines/LineSegments2.js"></script>
+<script src="lib/lines/Line2.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const VEX = 1.25, BASEALT = 1500;
+const wy = a => (a - BASEALT) / 1000 * VEX;
+const V = (x, y, a) => new THREE.Vector3(x, wy(a), -y);
+const fa = a => Math.round(a).toLocaleString('en-US') + ' m';
+const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+const hm = m => { m = Math.round(m); return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+const dur = m => { m = Math.round(m); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); };
+const SECT = { village: 'Zermatt village', rothorn: 'Sunnegga – Rothorn', gornergrat: 'Gornergrat – Hohtälli', glacier: 'Schwarzsee – Glacier Paradise', cervinia: 'Breuil-Cervinia' };
+const GC = { blue: 0x1d6ee0, red: 0xde2430, black: 0x15191e, itin: 0xe39a00 };
+const GNAME = { blue: 'blue', red: 'red', black: 'black', itin: 'ski route (ungroomed)' };
+const SPEED = { blue: 15, red: 18, black: 12, itin: 10 };
+const EASY = { blue: 1, red: 2.4, black: 6, itin: 9 };
+const DOWNCLOSE = { L1: '17:00', L14: '17:00', L15: '16:35', L16: '16:30', L17: '16:30', L19: '15:45' };
+const GGB_UP = { zg: 0, ria: 14, rib: 22, rbo: 28 }, GGB_DN = { gor: 0, rbo: 5, rib: 11, ria: 19 };
+const FILTERS = { b: ['blue'], br: ['blue', 'red'], all: ['blue', 'red', 'black'] };
+const KNAME = { funicular: 'funicular', gondola: 'gondola', cablecar: 'cable car', chair: 'chairlift', tbar: 'drag lift', train: 'railway' };
+const kn = l => l.name.toLowerCase().includes(KNAME[l.kind]) ? '' : ' ' + KNAME[l.kind];
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SVG = {
+  lift: '<svg viewBox="0 0 24 24"><path d="M3 5l18-3M12 3.5V8"/><rect x="6" y="8" width="12" height="11" rx="2.5"/><path d="M6 13h12"/></svg>',
+  ski: '<svg viewBox="0 0 24 24"><circle cx="15" cy="4.5" r="1.8"/><path d="M4 20l16-6M9 9l4-2 2 4 3 1M13 11l-3 4 3 2"/></svg>',
+  walk: '<svg viewBox="0 0 24 24"><circle cx="13" cy="4.5" r="1.8"/><path d="M10 21l2-6-2-3 1-4 3 3 3 1M12 15l3 6M11 8l-3 3"/></svg>',
+  flag: '<svg viewBox="0 0 24 24"><path d="M6 21V4M6 4h11l-2 4 2 4H6"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></svg>'
+};
+
+let NET, NODES, WAY, HUB = {}, HN = {}, OUT = [], IN = [], EDGES = [], HT, G;
+const store = (() => { try { return JSON.parse(localStorage.getItem('mskinav-m') || '{}'); } catch (e) { return {}; } })();
+const S = Object.assign({ view: 'map', mode: 'basic', base: 'jh', start: '09:00', filter: 'all', prefer: 'fast', from: 'jh', to: null, layers: {} }, store);
+S.layers = Object.assign({ food: true, blue: true, red: true, black: true, itin: true, lifts: true, labels: true }, S.layers);
+const save = () => { try { localStorage.setItem('mskinav-m', JSON.stringify(S)); } catch (e) {} };
+
+/* ---------- loading ---------- */
+let loaded = 0;
+async function grab(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url);
+  const rd = r.body.getReader(), parts = [];
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    parts.push(value); loaded += value.length;
+    $('#loadt').textContent = (loaded / 1048576).toFixed(1) + ' MB received';
+    $('#loadb').style.width = Math.min(100, loaded / 30000) + '%';
+  }
+  return new Blob(parts);
+}
+
+/* ---------- graph ---------- */
+const RANKG = { blue: 0, red: 1, black: 2, itin: 3 };
+const label = w => w.ref && w.name ? (w.name.includes(w.ref) ? w.name : w.ref + ' · ' + w.name) : w.name || (w.ref ? 'Run ' + w.ref : 'Unnamed ' + GNAME[w.grade] + ' run');
+function buildGraph() {
+  NODES = NET.nodes; WAY = NET.ways;
+  for (const h of NET.hubs) { HUB[h.id] = h; HN[h.node] = h; }
+  OUT = NODES.map(() => []); IN = NODES.map(() => []);
+  const add = e => { e.i = EDGES.length; EDGES.push(e); OUT[e.a].push(e); IN[e.b].push(e); };
+  for (const l of NET.lifts) { const closed = (l.note || '').startsWith('CLOSED'); add({ k: 'lift', l, a: l.a, b: l.b, closed }); if (l.down) add({ k: 'down', l, a: l.b, b: l.a, closed }); }
+  for (const s of NET.segs) add({ k: 'seg', a: s[0], b: s[1], w: WAY[s[2]], i0: s[3], i1: s[4], km: s[5], drop: s[6] });
+  for (const [a, b] of NET.conns) add({ k: 'conn', a, b });
+  for (const [a, b, m] of NET.walks) { add({ k: 'walk', a, b, m }); add({ k: 'walk', a: b, b: a, m }); }
+  for (const w of WAY) w.lb = label(w);
+  if (S.from && !HUB[S.from]) S.from = S.base;
+  if (S.to && !HUB[S.to]) S.to = null;
+}
+function nearHub(x, y) { let b = null, d = 1e9; for (const h of NET.hubs) { const q = (h.x - x) ** 2 + (h.y - y) ** 2; if (q < d) { d = q; b = h; } } return b; }
+const nextTrain = (c, off, first) => { const t = first + off; return c <= t ? t : t + Math.ceil((c - t) / 24) * 24; };
+function cross(e, c) {
+  if (e.k === 'walk') return { board: c, end: c + e.m };
+  if (e.k === 'conn') return { board: c, end: c + 0.2 };
+  if (e.k === 'seg') return { board: c, end: c + e.km / SPEED[e.w.grade] * 60 };
+  if (e.closed) return null;
+  const l = e.l;
+  let board;
+  if (l.line === 'ggb') { const id = HN[e.a].id; board = e.k === 'lift' ? nextTrain(c, GGB_UP[id], 504) : nextTrain(c, GGB_DN[id], 545); }
+  else { board = c + l.wait; if (l.open && board < toMin(l.open)) board = toMin(l.open); }
+  const cl = e.k === 'down' ? (DOWNCLOSE[l.my] || l.close) : l.close;
+  if (cl && board > toMin(cl)) return null;
+  return { board, end: board + l.ride };
+}
+function weight(e, dt, prefer) {
+  if (prefer !== 'easy') return e.k === 'down' ? dt * 3 : e.k === 'walk' ? dt * 1.2 : dt;
+  if (e.k === 'seg') return dt * EASY[e.w.grade];
+  if (e.k === 'walk') return dt * 1.4;
+  if (e.k === 'down') return dt * 1.8;
+  return e.k === 'lift' ? dt * 0.9 : dt;
+}
+class Heap {
+  constructor() { this.k = []; this.v = []; }
+  get size() { return this.k.length; }
+  push(k, v) { const K = this.k, Vv = this.v; let i = K.length; K.push(k); Vv.push(v); while (i) { const p = (i - 1) >> 1; if (K[p] <= k) break; K[i] = K[p]; Vv[i] = Vv[p]; i = p; } K[i] = k; Vv[i] = v; }
+  pop() {
+    const K = this.k, Vv = this.v, rk = K[0], rv = Vv[0], lk = K.pop(), lv = Vv.pop();
+    if (K.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= K.length) break; if (c + 1 < K.length && K[c + 1] < K[c]) c++; if (K[c] >= lk) break; K[i] = K[c]; Vv[i] = Vv[c]; i = c; } K[i] = lk; Vv[i] = lv; }
+    return [rk, rv];
+  }
+}
+// routes always use the runs that link the lifts, whatever the map shows
+function route(aId, bId, t0) {
+  const a = HUB[aId].node, b = HUB[bId].node;
+  const grades = new Set(FILTERS[S.filter]), prefer = S.prefer, n = NODES.length;
+  const cost = new Float64Array(n).fill(Infinity), clock = new Float64Array(n), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n);
+  cost[a] = 0; clock[a] = t0;
+  const hp = new Heap(); hp.push(0, a);
+  while (hp.size) {
+    const [c, u] = hp.pop();
+    if (done[u]) continue; done[u] = 1;
+    if (u === b) break;
+    for (const e of OUT[u]) {
+      if (done[e.b] || (e.k === 'seg' && (!grades.has(e.w.grade) || !e.w.basic))) continue;
+      const r = cross(e, clock[u]);
+      if (!r) continue;
+      const nc = c + weight(e, r.end - clock[u], prefer);
+      if (nc < cost[e.b]) { cost[e.b] = nc; clock[e.b] = r.end; prev[e.b] = e.i; hp.push(nc, e.b); }
+    }
+  }
+  if (!done[b]) return null;
+  const chain = [];
+  for (let v = b; v !== a; v = EDGES[prev[v]].a) chain.unshift(EDGES[prev[v]]);
+  return steps(chain, t0, a);
+}
+function steps(chain, t0, a0) {
+  const out = []; let c = t0;
+  for (const e of chain) {
+    const r = cross(e, c), last = out[out.length - 1];
+    if (e.k === 'conn' || e.k === 'seg') {
+      let ps = last && last.k === 'piste' ? last : null;
+      if (!ps) { ps = { k: 'piste', grade: null, edges: [], a: e.a, b: e.b, t0: c, board: c, t1: c, km: 0, drop: 0 }; out.push(ps); }
+      ps.b = e.b; ps.t1 = r.end; ps.edges.push(e);
+      if (e.k === 'seg') {
+        ps.km += e.km; ps.drop += e.drop;
+        if (!ps.grade || RANKG[e.w.grade] > RANKG[ps.grade]) ps.grade = e.w.grade;
+      }
+    } else if (last && (e.k === 'lift' || e.k === 'down') && (last.k === 'lift' || last.k === 'down') && last.e.l.name === e.l.name) {
+      last.b = e.b; last.t1 = r.end; last.edges.push(e); if (e.k === 'lift') last.k = 'lift';
+    } else out.push({ k: e.k, e, edges: [e], a: e.a, b: e.b, t0: c, board: r.board, t1: r.end });
+    c = r.end;
+  }
+  const st = out.filter(s => !(s.k === 'piste' && !s.grade));
+  let ski = 0, drop = 0, top = NODES[a0][2], lifts = 0, italy = false, unknown = false;
+  for (const s of out) for (const e of s.edges) top = Math.max(top, NODES[e.a][2], NODES[e.b][2]);
+  for (const s of st) {
+    if (s.k === 'piste') { ski += s.km; drop += Math.max(0, s.drop); s.groups = runGroups(s); }
+    if (s.k === 'lift' || s.k === 'down') { lifts++; if (s.e.l.italy) italy = true; if (!s.e.l.open && s.e.l.line !== 'ggb') unknown = true; }
+  }
+  return { steps: st, t0, t1: c, ski, drop, top, lifts, italy, unknown };
+}
+
+/* ---------- runs and turns along a piste step ---------- */
+const named = w => !!(w.name || w.ref);
+const gkey = g => g.ref ? 'r' + g.ref : 'n' + g.w.lb + g.grade;
+function joinG(a, b) { a.pts = a.pts.concat(b.pts); a.km += b.km; if (RANKG[b.grade] > RANKG[a.grade]) a.grade = b.grade; return a; }
+// fold pieces matching pred into the run before them (or after them, at the start)
+function fold(gs, pred) {
+  const out = []; let carry = null;
+  gs.forEach((g, i) => {
+    if (pred(g, i, gs) && (out.length || i < gs.length - 1)) {
+      if (out.length) joinG(out[out.length - 1], g); else carry = carry ? joinG(carry, g) : { ...g };
+      return;
+    }
+    if (carry) { g = { ...g, pts: carry.pts.concat(g.pts), km: g.km + carry.km }; carry = null; }
+    const p = out[out.length - 1];
+    if (p && gkey(p) === gkey(g)) joinG(p, g); else out.push({ ...g });
+  });
+  return out;
+}
+function setTurns(gs) { gs.forEach((g, i) => { g.turn = i ? turnAngle(heading(gs[i - 1].pts, true), heading(g.pts, false)) : 0; }); }
+const prefix = names => { const ws = names.map(n => n.split(/\s+/)); const out = []; for (let i = 0; ws.every(w => w[i] && w[i] === ws[0][i]); i++) out.push(ws[0][i]); return out.join(' ').replace(/[\s\-–·]+$/, ''); };
+// the named runs a piste step follows, with the turn onto each one
+function runGroups(s) {
+  let gs = [];
+  for (const e of s.edges) if (e.k === 'seg') {
+    const pts = e.w.path.slice(e.i0, e.i1 + 1), g = { w: e.w, ref: e.w.ref, grade: e.w.grade, name: runName(e.w), names: [runName(e.w)], pts, km: e.km }, last = gs[gs.length - 1];
+    if (last && last.w.lb === e.w.lb && last.grade === e.grade) joinG(last, g); else gs.push(g);
+  }
+  if (!gs.some(g => named(g.w))) return gs.length ? [gs.reduce((a, g, i) => i ? joinG(a, g) : a, { ...gs[0] })] : [];
+  gs = fold(gs, g => !named(g.w) && g.km < 0.3);   // short unnamed links
+  setTurns(gs);
+  gs = fold(gs, (g, i, a) => !named(g.w) && i > 0 && i < a.length - 1 && Math.abs(g.turn) < 25);   // unnamed pieces that just carry straight on
+  setTurns(gs);
+  // A → B … → A carrying straight on through B…: those are sections shared with other pistes, so you stay on A
+  for (let i = 0; i < gs.length; i++) for (let j = gs.length - 1; j > i + 1; j--) {
+    if (gkey(gs[j]) === gkey(gs[i]) && gs.slice(i + 1, j).every(g => Math.abs(g.turn) < 25)) {
+      for (let k = i + 1; k < j; k++) joinG(gs[i], gs[k]);
+      gs.splice(i + 1, j - i - 1); setTurns(gs); break;
+    }
+  }
+  // the same run again: merge when it just carries on, otherwise it is a fork where you stay on it
+  const out = [];
+  for (const g of gs) {
+    const p = out[out.length - 1];
+    if (p && gkey(p) === gkey(g) && Math.abs(g.turn) < 25) { joinG(p, g); p.names.push(...g.names); }
+    else { if (p && gkey(p) === gkey(g)) g.stay = true; out.push(g); }
+  }
+  for (const g of out) { const ns = [...new Set(g.names.filter(Boolean))]; if (ns.length > 1) g.name = prefix(ns) || ns[0]; }
+  setTurns(out);
+  return out;
+}
+function heading(pts, atEnd) {
+  if (atEnd) {
+    const p1 = pts[pts.length - 1]; let k = pts.length - 2;
+    while (k > 0 && Math.hypot(p1[0] - pts[k][0], p1[1] - pts[k][1]) < 0.08) k--;
+    const p0 = pts[Math.max(0, k)]; return [p1[0] - p0[0], p1[1] - p0[1]];
+  }
+  const p0 = pts[0]; let k = 1;
+  while (k < pts.length - 1 && Math.hypot(pts[k][0] - p0[0], pts[k][1] - p0[1]) < 0.08) k++;
+  const p1 = pts[Math.min(pts.length - 1, k)]; return [p1[0] - p0[0], p1[1] - p0[1]];
+}
+// degrees, positive = to the left (x east, y north)
+const turnAngle = (a, b) => Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]) * 180 / Math.PI;
+function turnWords(ang, stay) {
+  const x = Math.abs(ang), side = ang > 0 ? 'left' : 'right', to = stay ? 'to stay on' : 'onto';
+  return x < 25 ? (stay ? 'Stay on' : 'Continue onto') : x < 60 ? `Keep ${side} ${to}` : x < 140 ? `Turn ${side} ${to}` : `Sharp ${side} ${to}`;
+}
+const arrow = ang => SVG.arrow.replace('<svg ', `<svg style="transform:rotate(${(-ang).toFixed(0)}deg)" aria-hidden="true" `);
+function runName(w) {
+  if (!w.name) return w.ref ? '' : 'an unnamed ' + GNAME[w.grade] + ' run';
+  if (w.ref && w.name.includes(w.ref)) return w.name.replace(w.ref, '').replace(/^[\s·.\-–]+|[\s·.\-–]+$/g, '').replace(/^Run$/i, '');
+  return w.name;
+}
+function runTag(g) {
+  return (g.ref ? `<span class="badge ${g.grade}">${esc(g.ref)}</span>` : `<i class="badge dot ${g.grade}"></i>`) + (g.name ? (named(g.w) ? `<b>${esc(g.name)}</b>` : esc(g.name)) : '');
+}
+const short = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
+
+/* ---------- 3D ---------- */
+let renderer, scene, camera, controls, sideMat, hemi, sun, towerIM, ringIM, topIM;
+const PG = {}, liftObj = {}, anim = [];
+let routeGroup = null, runner = null, runnerPath = null;
+function hAt(x, y) {
+  const gx = (x - G.x0) / (G.x1 - G.x0) * (G.nx - 1), gy = (G.y1 - y) / (G.y1 - G.y0) * (G.ny - 1);
+  const j = Math.max(0, Math.min(G.nx - 2, Math.floor(gx))), i = Math.max(0, Math.min(G.ny - 2, Math.floor(gy)));
+  const fx = Math.min(1, Math.max(0, gx - j)), fy = Math.min(1, Math.max(0, gy - i));
+  return HT[i][j] * (1 - fx) * (1 - fy) + HT[i][j + 1] * fx * (1 - fy) + HT[i + 1][j] * (1 - fx) * fy + HT[i + 1][j + 1] * fx * fy;
+}
+const nodeV = n => V(NODES[n][0], NODES[n][1], hAt(NODES[n][0], NODES[n][1]) + 8);
+function isDark() { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; }
+function applyTheme() {
+  if (!renderer) return;
+  const d = isDark();
+  scene.fog.color = new THREE.Color(d ? 0x1a2839 : 0xf1f5f9);
+  hemi.intensity = d ? 0.42 : 0.72; sun.intensity = d ? 0.5 : 0.62; sun.color.set(d ? 0xb9c9ff : 0xffffff);
+  sideMat.color.set(d ? 0x1b2938 : 0x7d8d9d);
+}
+const LMATS = new Set();
+function lmat(o) {
+  const m = new THREE.LineMaterial(Object.assign({ transparent: true }, o));
+  if (o.dashed) { m.dashed = true; m.dashSize = o.dashSize; m.gapSize = o.gapSize; }
+  const cv = $('#gl'); m.resolution.set(cv.clientWidth || 400, cv.clientHeight || 600); LMATS.add(m); return m;
+}
+function fat(pts, o) {
+  const g = new THREE.LineGeometry(); g.setPositions(pts.flatMap(v => [v.x, v.y, v.z]));
+  const l = new THREE.Line2(g, lmat(o)); l.computeLineDistances(); return l;
+}
+function resize() {
+  const cv = $('#gl'), w = cv.clientWidth, h = cv.clientHeight;
+  if (!renderer || !w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); LMATS.forEach(m => m.resolution.set(w, h));
+}
+function initGL(tex) {
+  const cv = $('#gl');
+  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0xf1f5f9, 30, 70);
+  camera = new THREE.PerspectiveCamera(40, 1, 0.05, 200);
+  hemi = new THREE.HemisphereLight(0xffffff, 0x8696a8, 0.72); scene.add(hemi);
+  sun = new THREE.DirectionalLight(0xffffff, 0.62); sun.position.set(-8, 10, 6); scene.add(sun);
+  const W = G.x1 - G.x0, D = G.y1 - G.y0;
+  const geo = new THREE.PlaneGeometry(W, D, G.nx - 1, G.ny - 1); geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < G.ny; i++) for (let j = 0; j < G.nx; j++) pos.setY(i * G.nx + j, wy(HT[i][j]));
+  geo.computeVertexNormals();
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const terrain = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex }));
+  terrain.position.set((G.x0 + G.x1) / 2, 0, -(G.y0 + G.y1) / 2);
+  scene.add(terrain);
+  const bot = wy(1150), sv = [], si = [];
+  const edge = pts => { const o = sv.length / 3; pts.forEach(([x, y, a]) => sv.push(x, wy(a), -y, x, bot, -y)); for (let k = 0; k < pts.length - 1; k++) { const p = o + k * 2; si.push(p, p + 1, p + 2, p + 1, p + 3, p + 2); } };
+  const X = j => G.x0 + j / (G.nx - 1) * W, Y = i => G.y1 - i / (G.ny - 1) * D;
+  edge([...Array(G.nx).keys()].map(j => [X(j), G.y1, HT[0][j]]));
+  edge([...Array(G.nx).keys()].reverse().map(j => [X(j), G.y0, HT[G.ny - 1][j]]));
+  edge([...Array(G.ny).keys()].reverse().map(i => [G.x0, Y(i), HT[i][0]]));
+  edge([...Array(G.ny).keys()].map(i => [G.x1, Y(i), HT[i][G.nx - 1]]));
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3)); sg.setIndex(si);
+  sideMat = new THREE.MeshBasicMaterial({ color: 0x7d8d9d, side: THREE.DoubleSide });
+  scene.add(new THREE.Mesh(sg, sideMat));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  const tg = new THREE.ConeGeometry(0.011, 0.042, 5); tg.translate(0, 0.021, 0);
+  const tm = new THREE.InstancedMesh(tg, new THREE.MeshLambertMaterial({ color: 0x24402f }), NET.trees.length);
+  NET.trees.forEach(([x, y, a, s], k) => { m4.compose(V(x, y, a), q, sc.set(s, s * (0.9 + (k % 5) * 0.06), s)); tm.setMatrixAt(k, m4); });
+  scene.add(tm);
+  const hg = new THREE.BoxGeometry(1, 1, 1); hg.translate(0, 0.5, 0);
+  const hmh = new THREE.InstancedMesh(hg, new THREE.MeshLambertMaterial({ color: 0x7a5e4c }), NET.houses.length);
+  const rf = new THREE.InstancedMesh(hg, new THREE.MeshLambertMaterial({ color: 0xf3f6f9 }), NET.houses.length);
+  NET.houses.forEach(([x, y, a, s, r], k) => {
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r);
+    m4.compose(V(x, y, a - 3), q, sc.set(s, s * 0.9, s * 0.75)); hmh.setMatrixAt(k, m4);
+    const p = V(x, y, a - 3); p.y += s * 0.9;
+    m4.compose(p, q, sc.set(s * 1.12, s * 0.28, s * 0.85)); rf.setMatrixAt(k, m4);
+  });
+  scene.add(hmh, rf);
+  for (const w of WAY) WPTS[w.id] = new Float32Array(w.path.flatMap(([x, y, a]) => { const v = V(x, y, a); return [v.x, v.y, v.z]; }));
+  for (const l of NET.lifts) LPTS[l.id] = new Float32Array(l.path.flatMap(([x, y, a]) => { const v = V(x, y, a); return [v.x, v.y, v.z]; }));
+  for (const h of NET.hubs) HUBV[h.id] = V(h.x, h.y, hAt(h.x, h.y) + 8);
+  buildPistes();
+  // lifts
+  const towers = [], cabS = [], cabL = [];
+  for (const l of NET.lifts) {
+    const pts = l.path.map(([x, y, a]) => V(x, y, a));
+    const dashed = l.kind === 'funicular' || l.kind === 'tbar';
+    const obj = fat(l.kind === 'train' ? pts.map(v => v.clone().setY(v.y + 0.004)) : pts, { color: l.kind === 'train' ? 0x5a2a26 : 0x26303a, linewidth: l.kind === 'train' ? 3 : 1.7, dashed, dashSize: 0.03, gapSize: 0.025 });
+    liftObj[l.id] = obj; scene.add(obj);
+    for (const t of l.towers) towers.push(t);
+    const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + pts[k].distanceTo(pts[k - 1]));
+    const P = { pts, cum, len: cum[cum.length - 1] };
+    const big = l.kind === 'cablecar' || l.kind === 'train';
+    const n = l.kind === 'gondola' ? Math.max(2, Math.round(P.len / 0.16)) : l.kind === 'chair' ? Math.max(2, Math.round(P.len / 0.1)) : big ? 1 : 0;
+    for (let k = 0; k < n; k++) {
+      (big ? cabL : cabS).push({ P, mode: big ? 'pp' : 'loop', ph: k / n, sp: l.kind === 'train' ? 0.012 : big ? 0.03 : 0.022, kind: l.kind });
+      if (l.kind === 'cablecar') cabL.push({ P, mode: 'pp', ph: 0.5, sp: 0.03, kind: l.kind });
+    }
+  }
+  towerIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0035, 0.006, 1, 5).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0x3b4652 }), Math.max(1, towers.length));
+  towers.forEach(([x, y, g0, top], k) => { m4.compose(V(x, y, g0), q.identity(), sc.set(1, Math.max(0.001, (top - g0) / 1000 * VEX), 1)); towerIM.setMatrixAt(k, m4); });
+  scene.add(towerIM);
+  const mkCab = (arr, size, col) => { const im = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size * 0.9, size), new THREE.MeshLambertMaterial({ color: col }), Math.max(1, arr.length)); scene.add(im); anim.push({ im, arr }); };
+  mkCab(cabS, 0.014, 0x2d3b4b); mkCab(cabL, 0.03, 0xc8202c);
+  // stations
+  const hubs = NET.hubs;
+  ringIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 0.012, 24), new THREE.MeshLambertMaterial({ color: 0x13202d }), hubs.length);
+  topIM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.66, 0.66, 0.014, 24), new THREE.MeshLambertMaterial({ color: 0xffffff }), hubs.length);
+  const white = new THREE.Color(0xffffff), mag = new THREE.Color(0xc4106c);
+  hubs.forEach((h, k) => {
+    const r = [0, 0.06, 0.048, 0.036, 0.028][h.rank] || 0.028;
+    const p = V(h.x, h.y, hAt(h.x, h.y) + 6);
+    m4.compose(p, q.identity(), sc.set(r, 1, r)); ringIM.setMatrixAt(k, m4);
+    p.y += 0.004; m4.compose(p, q, sc); topIM.setMatrixAt(k, m4);
+    topIM.setColorAt(k, h.id === 'jh' ? mag : white);
+  });
+  scene.add(ringIM, topIM);
+  // places to eat: small constant-size house icons
+  const fc = document.createElement('canvas'); fc.width = fc.height = 64;
+  const g2 = fc.getContext('2d'), house = () => { g2.beginPath(); g2.moveTo(32, 9); g2.lineTo(55, 30); g2.lineTo(48, 30); g2.lineTo(48, 53); g2.lineTo(16, 53); g2.lineTo(16, 30); g2.lineTo(9, 30); g2.closePath(); };
+  g2.lineJoin = 'round'; house(); g2.lineWidth = 9; g2.strokeStyle = 'rgba(255,255,255,0.95)'; g2.stroke();
+  house(); g2.fillStyle = '#7a4a2a'; g2.fill();
+  g2.beginPath(); g2.moveTo(32, 9); g2.lineTo(55, 30); g2.lineTo(9, 30); g2.closePath(); g2.fillStyle = '#b8432a'; g2.fill();
+  g2.fillStyle = '#f3e7d8'; g2.fillRect(28, 39, 8, 14);
+  FOODV = NET.food.map(f => V(f.x, f.y, f.ground + 28));
+  const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(FOODV.flatMap(v => [v.x, v.y, v.z]), 3));
+  foodPts = new THREE.Points(fg, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(fc), size: 16, sizeAttenuation: false, transparent: true, alphaTest: 0.3, depthWrite: false }));
+  foodPts.renderOrder = 3; scene.add(foodPts);
+  applyTheme();
+  new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+  controls = new THREE.MapControls(camera, cv);
+  controls.enableDamping = true; controls.dampingFactor = 0.08; controls.screenSpacePanning = false;
+  controls.maxPolarAngle = 1.38; controls.minDistance = 0.6; controls.maxDistance = 45;
+  controls.addEventListener('start', () => { fly = null; });
+  new ResizeObserver(resize).observe(cv);
+  resize();
+}
+const FADE = new THREE.Color(0xe6ebf0);
+const WPTS = {}, LPTS = {}, HUBV = {};
+let FOODV = [], foodPts = null;
+const vis = w => S.mode === 'adv' || w.basic;
+function buildPistes() {
+  for (const g in PG) { const o = PG[g].obj; scene.remove(o); o.geometry.dispose(); LMATS.delete(o.material); o.material.dispose(); delete PG[g]; }
+  for (const g of ['blue', 'red', 'black', 'itin']) {
+    const pos2 = [], segWay = [];
+    for (const w of WAY) if (w.grade === g && vis(w)) {
+      const P = WPTS[w.id];
+      for (let k = 0; k + 5 < P.length; k += 3) { pos2.push(P[k], P[k + 1], P[k + 2], P[k + 3], P[k + 4], P[k + 5]); segWay.push(w.id); }
+    }
+    if (!segWay.length) continue;
+    const geo2 = new THREE.LineSegmentsGeometry(); geo2.setPositions(pos2);
+    const obj = new THREE.LineSegments2(geo2, lmat({ vertexColors: true, linewidth: g === 'itin' ? 2.6 : 3.4, dashed: g === 'itin', dashSize: 0.035, gapSize: 0.03 }));
+    obj.computeLineDistances();
+    PG[g] = { obj, segWay }; scene.add(obj);
+  }
+  paintPistes(null);
+  applyView();
+}
+function paintPistes(val) {
+  for (const g in PG) {
+    const P = PG[g], c0 = new THREE.Color(GC[g]), cols = new Float32Array(P.segWay.length * 6), c = new THREE.Color();
+    P.segWay.forEach((wid, k) => {
+      const v = val ? val(wid) : 1;
+      c.copy(c0).lerp(FADE, 1 - v);
+      cols.set([c.r, c.g, c.b, c.r, c.g, c.b], k * 6);
+    });
+    P.obj.geometry.setColors(cols);
+  }
+}
+// Navigate shows only the route; Map shows every layer that is switched on
+function applyView() {
+  if (!towerIM) return;
+  const map = S.view === 'map';
+  for (const g in PG) PG[g].obj.visible = map && S.layers[g] !== false;
+  for (const l of NET.lifts) liftObj[l.id].visible = map && S.layers.lifts;
+  towerIM.visible = map && S.layers.lifts;
+  for (const a of anim) a.im.visible = map && S.layers.lifts;
+  ringIM.visible = topIM.visible = map;
+  if (foodPts) foodPts.visible = map && S.layers.food !== false;
+}
+const HOME_DIR = new THREE.Vector3(5.2, 8.2, -10.6).normalize();
+let fly = null;
+function flyTo(t, off, now) {
+  if (now) { controls.target.copy(t); camera.position.copy(t).add(off); controls.update(); return; }
+  fly = { t0: performance.now(), a: controls.target.clone(), b: t, ao: camera.position.clone().sub(controls.target), bo: off };
+}
+function offsetAt(dist, polar, az) { return new THREE.Vector3().setFromSphericalCoords(dist, polar, az); }
+function curSph() { return new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target)); }
+function focus(p, dist) { const s = curSph(); flyTo(p, offsetAt(dist ?? Math.min(s.radius, 7), Math.min(s.phi, 1.05), s.theta)); }
+const camT = new THREE.PerspectiveCamera(), vfit = new THREE.Vector3();
+// closest distance along dir that keeps every point on screen (works for tall phone screens too)
+function fitDist(pts, c, dir, minD) {
+  camT.copy(camera);
+  let lo = minD, hi = 60;
+  for (let i = 0; i < 20; i++) {
+    const d = (lo + hi) / 2;
+    camT.position.copy(c).addScaledVector(dir, d); camT.lookAt(c); camT.updateMatrixWorld();
+    const ok = pts.every(p => { vfit.copy(p).project(camT); return vfit.z < 1 && Math.abs(vfit.x) < 0.84 && vfit.y < 0.74 && vfit.y > -0.84; });
+    if (ok) hi = d; else lo = d;
+  }
+  return hi;
+}
+function fitView(pts, dir, now, minD = 1.2) {
+  if (!pts.length) return;
+  resize();
+  const c = new THREE.Box3().setFromPoints(pts).getCenter(new THREE.Vector3());
+  flyTo(c, dir.clone().multiplyScalar(fitDist(pts, c, dir, minD)), now);
+}
+function viewDir() { const s = curSph(); return new THREE.Vector3().setFromSphericalCoords(1, Math.min(Math.max(s.phi, 0.55), 1.0), s.theta); }
+// whole area: try headings around the desktop view and keep the one that fills the screen best
+function home(now) {
+  resize();
+  const pts = NET.hubs.map(h => V(h.x, h.y, h.alt)), c = new THREE.Box3().setFromPoints(pts).getCenter(new THREE.Vector3());
+  const s0 = new THREE.Spherical().setFromVector3(HOME_DIR);
+  let best = null;
+  for (let da = -75; da <= 75; da += 15) {
+    const dir = new THREE.Vector3().setFromSphericalCoords(1, s0.phi, s0.theta + da * Math.PI / 180), d = fitDist(pts, c, dir, 2);
+    if (!best || d < best.d - 0.3) best = { d, dir };
+  }
+  flyTo(c, best.dir.multiplyScalar(best.d), now);
+}
+
+/* ---------- route drawing ---------- */
+function stepPts(s) {
+  const out = [];
+  for (const e of s.edges) {
+    let p;
+    if (e.k === 'seg') p = e.w.path.slice(e.i0, e.i1 + 1).map(([x, y, a]) => V(x, y, a + 3));
+    else if (e.k === 'conn' || e.k === 'walk') p = [nodeV(e.a), nodeV(e.b)];
+    else { p = e.l.path.map(([x, y, a]) => V(x, y, a)); if (e.k === 'down') p.reverse(); }
+    out.push(...p);
+  }
+  return out;
+}
+let routeIds = new Set();
+const RB = [];
+function addBadge(html, cls, p, rank, k) {
+  const el = document.createElement('button');
+  el.className = 'lb rb hide ' + cls; el.innerHTML = html; el.tabIndex = -1;
+  el.addEventListener('click', () => focusStep(k, true));
+  $('#labels').appendChild(el);
+  RB.push({ el, p, rank, rb: true, k, occ: false, w: el.offsetWidth, h: el.offsetHeight });
+}
+function showRoute(r) {
+  clearRoute();
+  if (!r) return;
+  routeGroup = new THREE.Group();
+  const all = [];
+  r.steps.forEach((s, k) => {
+    const pts = stepPts(s); all.push(...pts);
+    if (pts.length < 2) return;
+    const raised = pts.map(v => v.clone().setY(v.y + 0.004));
+    const edge = fat(raised, { color: 0xc4106c, linewidth: s.k === 'piste' ? 12 : 8, dashed: s.k === 'walk', dashSize: 0.03, gapSize: 0.025, depthWrite: false });
+    edge.renderOrder = 1; routeGroup.add(edge);
+    const core = (q, o) => { const l = fat(q, o); l.renderOrder = 2; routeGroup.add(l); };
+    if (s.k === 'piste') {
+      let g = (s.edges.find(e => e.k === 'seg') || { w: { grade: s.grade || 'red' } }).w.grade;
+      for (const e of s.edges) {
+        if (e.k === 'seg') g = e.w.grade;
+        const q = (e.k === 'seg' ? e.w.path.slice(e.i0, e.i1 + 1).map(([x, y, a]) => V(x, y, a + 3)) : [nodeV(e.a), nodeV(e.b)]);
+        q.forEach(v => { v.y += 0.006; });
+        if (q.length > 1) core(q, { color: GC[g], linewidth: 8.5 });
+      }
+      for (const gp of s.groups) if (named(gp.w)) {
+        const m = gp.pts[Math.floor(gp.pts.length / 2)];
+        addBadge(esc(gp.ref || short(gp.name, 14)), gp.grade, V(m[0], m[1], m[2] + 3), 1, k);
+      }
+    } else {
+      core(raised.map(v => v.clone().setY(v.y + 0.002)), { color: 0xffffff, linewidth: 2.5 });
+      if (s.k !== 'walk') { const m = pts[Math.floor(pts.length / 2)]; addBadge(SVG.lift + esc(short(s.e.l.name, 18)), 'lift', m.clone(), 2, k); }
+    }
+  });
+  scene.add(routeGroup);
+  const cum = [0]; for (let k = 1; k < all.length; k++) cum.push(cum[k - 1] + all[k].distanceTo(all[k - 1]));
+  runnerPath = { pts: all, cum, len: cum[cum.length - 1] };
+  runner = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), new THREE.MeshBasicMaterial({ color: 0xc4106c }));
+  runner.add(new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 })));
+  scene.add(runner);
+  routeIds = new Set(r.steps.flatMap(s => [s.a, s.b]).filter(n => HN[n]).map(n => HN[n].id));
+  r.pts = all;
+}
+function clearRoute() {
+  if (routeGroup) { routeGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { LMATS.delete(o.material); o.material.dispose(); } }); scene.remove(routeGroup); routeGroup = null; }
+  if (runner) { scene.remove(runner); runner = null; }
+  RB.forEach(b => b.el.remove()); RB.length = 0;
+  routeIds = new Set();
+}
+
+/* ---------- labels ---------- */
+const LB = [];
+function makeLabels() {
+  const box = $('#labels');
+  for (const h of NET.hubs) {
+    const el = document.createElement('button');
+    el.className = 'lb k' + h.rank + (h.id === 'jh' ? ' home' : '');
+    el.innerHTML = esc(h.name.replace('Zermatt · ', '')) + '<small>' + esc(h.alt.toLocaleString('en-US')) + '</small>';
+    el.addEventListener('click', () => { if (S.view === 'map') stationSheet(h.id, true); });
+    box.appendChild(el);
+    LB.push({ el, p: V(h.x, h.y, hAt(h.x, h.y) + 14), rank: h.rank, id: h.id, occ: false });
+  }
+  for (const k of NET.peaks) {
+    const el = document.createElement('span');
+    el.className = 'lb pk';
+    el.textContent = k.name + ' ' + k.alt.toLocaleString('en-US');
+    box.appendChild(el);
+    LB.push({ el, p: V(k.x, k.y, Math.max(k.alt, k.ground) + 20), rank: 2.5, peak: true, occ: false });
+  }
+  LB.forEach(l => { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; });
+}
+let lastOcc = 0, sel = null;
+const vtmp = new THREE.Vector3();
+const LIM = { 1: 30, 2: 16, 2.5: 30, 3: 7, 4: 3.2 };
+const isEnd = id => routeIds.has(id) && (id === S.from || id === S.to);
+function wants(l, nav) {
+  if (l.rb) return nav;
+  if (nav) return !!l.id && routeIds.has(l.id);
+  if (!S.layers.labels) return false;
+  return (l.id && (l.id === sel || routeIds.has(l.id))) || l.d <= (LIM[l.rank] || 3);
+}
+const pri = l => l.rb ? -2 + l.rank * 0.2 : l.id === sel ? -5 : isEnd(l.id) ? -4 : (l.id && routeIds.has(l.id)) ? -1 : l.rank;
+function updateLabels(now) {
+  const cv = $('#gl'), w = cv.clientWidth, h = cv.clientHeight, nav = S.view === 'nav';
+  const items = LB.concat(RB);
+  if (now - lastOcc > 200) {
+    lastOcc = now;
+    for (const l of items) {
+      l.d = camera.position.distanceTo(l.p); l.occ = false;
+      if (!wants(l, nav)) continue;
+      for (let k = 1; k < 22; k++) {
+        vtmp.copy(camera.position).lerp(l.p, k / 22 * 0.94);
+        if (wy(hAt(vtmp.x, -vtmp.z)) > vtmp.y + 0.01) { l.occ = true; break; }
+      }
+    }
+  }
+  const placed = [];
+  for (const l of items.slice().sort((a, b) => pri(a) - pri(b))) {
+    const must = !nav && l.id && l.id === sel;
+    let show = wants(l, nav) && !l.occ;
+    if (show) {
+      vtmp.copy(l.p).project(camera);
+      const x = (vtmp.x * 0.5 + 0.5) * w, y = (-vtmp.y * 0.5 + 0.5) * h;
+      show = vtmp.z < 1 && x > -50 && x < w + 50 && y > 0 && y < h + 30;
+      if (show) {
+        const r = l.rb ? [x - l.w / 2 - 3, y - l.h / 2 - 3, x + l.w / 2 + 3, y + l.h / 2 + 3] : [x - l.w / 2 - 2, y - l.h - 8, x + l.w / 2 + 2, y - 4];
+        if (!must && placed.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) show = false;
+        else { placed.push(r); l.el.style.transform = l.rb ? `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)` : `translate(${x.toFixed(1)}px,${(y - 6).toFixed(1)}px) translate(-50%,-100%)`; }
+      }
+    }
+    l.el.classList.toggle('hide', !show);
+    if (l.id) { l.el.classList.toggle('on', !nav && l.id === sel); l.el.classList.toggle('ea', isEnd(l.id) && l.id === S.from); l.el.classList.toggle('eb', isEnd(l.id) && l.id === S.to); }
+  }
+}
+
+/* ---------- animation ---------- */
+const pAt = (P, u, out) => {
+  const d = u * P.len; let k = 1;
+  while (k < P.cum.length - 1 && P.cum[k] < d) k++;
+  const t = (d - P.cum[k - 1]) / Math.max(1e-6, P.cum[k] - P.cum[k - 1]);
+  return out.copy(P.pts[k - 1]).lerp(P.pts[k], Math.min(1, Math.max(0, t)));
+};
+const m4b = new THREE.Matrix4(), qb = new THREE.Quaternion(), sb = new THREE.Vector3(1, 1, 1), pb = new THREE.Vector3(), side = new THREE.Vector3();
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (fly) {
+    const t = Math.min(1, (now - fly.t0) / 900), e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+    controls.target.lerpVectors(fly.a, fly.b, e);
+    const ao = new THREE.Spherical().setFromVector3(fly.ao), bo = new THREE.Spherical().setFromVector3(fly.bo);
+    let dth = bo.theta - ao.theta; if (dth > Math.PI) dth -= 2 * Math.PI; if (dth < -Math.PI) dth += 2 * Math.PI;
+    camera.position.copy(controls.target).add(new THREE.Vector3().setFromSphericalCoords(ao.radius + (bo.radius - ao.radius) * e, ao.phi + (bo.phi - ao.phi) * e, ao.theta + dth * e));
+    if (t >= 1) fly = null;
+  }
+  controls.update();
+  const sec = reduce ? 0 : now / 1000;
+  for (const { im, arr } of anim) {
+    if (!im.visible) continue;
+    arr.forEach((c, k) => {
+      let u, dir = 1;
+      if (c.mode === 'loop') { u = ((sec * c.sp / c.P.len) + c.ph) % 2; if (u > 1) { u = 2 - u; dir = -1; } }
+      else u = 0.5 - 0.5 * Math.cos(2 * Math.PI * ((sec * c.sp / c.P.len / 2) + c.ph));
+      pAt(c.P, u, pb);
+      if (c.mode === 'loop') { side.subVectors(c.P.pts[c.P.pts.length - 1], c.P.pts[0]).setY(0).normalize(); pb.x += -side.z * 0.007 * dir; pb.z += side.x * 0.007 * dir; }
+      pb.y -= c.kind === 'train' ? -0.01 : 0.012;
+      m4b.compose(pb, qb, sb); im.setMatrixAt(k, m4b);
+    });
+    im.instanceMatrix.needsUpdate = true;
+  }
+  if (runner && runnerPath) { pAt(runnerPath, reduce ? 0.5 : (now / 9000) % 1, runner.position); runner.position.y += 0.03; }
+  renderer.render(scene, camera);
+  updateLabels(now);
+}
+
+/* ---------- picking (Map tab) ---------- */
+let down = null;
+const PM = new THREE.Matrix4(), vo = new THREE.Vector3();
+function occluded(p) {
+  for (let k = 1; k < 26; k++) { vo.copy(camera.position).lerp(p, k / 26 * 0.97); if (wy(hAt(vo.x, -vo.z)) > vo.y + 0.004) return true; }
+  return false;
+}
+function pick(ev) {
+  const r = $('#gl').getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top, W0 = r.width, H0 = r.height;
+  const tol = ev.pointerType === 'mouse' ? 12 : 22;
+  camera.updateMatrixWorld(); PM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  const e = PM.elements, A = [0, 0], B = [0, 0];
+  const proj = (x, y, z, o) => { const cw = e[3] * x + e[7] * y + e[11] * z + e[15]; if (cw <= 0.01) return false; o[0] = ((e[0] * x + e[4] * y + e[8] * z + e[12]) / cw * 0.5 + 0.5) * W0; o[1] = (-(e[1] * x + e[5] * y + e[9] * z + e[13]) / cw * 0.5 + 0.5) * H0; return true; };
+  let best = null;
+  for (const h of NET.hubs) {
+    const p = HUBV[h.id]; if (!proj(p.x, p.y, p.z, A)) continue;
+    const d = Math.hypot(A[0] - mx, A[1] - my);
+    if (d < tol && (!best || d < best.d) && !occluded(p)) best = { d, hub: h.id };
+  }
+  if (S.layers.food !== false) NET.food.forEach((f, k) => {
+    const p = FOODV[k]; if (!proj(p.x, p.y, p.z, A)) return;
+    const d = Math.hypot(A[0] - mx, A[1] - my);
+    if (d < tol - 2 && (!best || d < best.d) && !occluded(p)) best = { d, food: f };
+  });
+  const cands = [];
+  const scan = (P, item, pen) => {
+    let bd = 1e9, bt = 0, bk = -1;
+    for (let k = 0; k + 5 < P.length; k += 3) {
+      if (!proj(P[k], P[k + 1], P[k + 2], A) || !proj(P[k + 3], P[k + 4], P[k + 5], B)) continue;
+      const dx = B[0] - A[0], dy = B[1] - A[1], L = dx * dx + dy * dy;
+      const t = L ? Math.max(0, Math.min(1, ((mx - A[0]) * dx + (my - A[1]) * dy) / L)) : 0;
+      const d = Math.hypot(A[0] + t * dx - mx, A[1] + t * dy - my);
+      if (d < bd) { bd = d; bt = t; bk = k; }
+    }
+    if (bk >= 0 && bd < tol) cands.push({ d: bd + pen, item, p: new THREE.Vector3(P[bk] + (P[bk + 3] - P[bk]) * bt, P[bk + 1] + (P[bk + 4] - P[bk + 1]) * bt, P[bk + 2] + (P[bk + 5] - P[bk + 2]) * bt) });
+  };
+  for (const w of WAY) if (vis(w) && S.layers[w.grade] !== false) scan(WPTS[w.id], { way: w }, 0);
+  if (S.layers.lifts) for (const l of NET.lifts) scan(LPTS[l.id], { lift: l }, 3);
+  cands.sort((a, b) => a.d - b.d);
+  const line = cands.find(c => !occluded(c.p));
+  if (best && (!line || best.d <= 6 || best.d < line.d - 3)) return best;
+  return line ? line.item : best;
+}
+function bindPick() {
+  const cv = $('#gl');
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
+  cv.addEventListener('pointerdown', e => { down = e.isPrimary ? [e.clientX, e.clientY] : null; });
+  cv.addEventListener('pointerup', e => {
+    if (S.view !== 'map' || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
+    const h = pick(e);
+    if (!h) { closeSheet(); return; }
+    if (h.hub) stationSheet(h.hub, false); else if (h.food) foodSheet(h.food); else if (h.way) runSheet(h.way); else if (h.lift) liftSheet(h.lift);
+  });
+  let last = 0;
+  cv.addEventListener('pointermove', e => {
+    if (e.buttons || e.pointerType !== 'mouse' || S.view !== 'map') return;
+    const n = performance.now(); if (n - last < 80) return; last = n;
+    cv.style.cursor = pick(e) ? 'pointer' : '';
+  });
+}
+
+/* ---------- Map tab: place sheet ---------- */
+const sheet = $('#sheet');
+let hl = false;
+function hours(l) {
+  if ((l.note || '').startsWith('CLOSED')) return l.note.slice(7);
+  if (l.line === 'ggb') return 'every 24 min from 08:24';
+  return l.open ? l.open + '–' + l.close : 'hours not listed';
+}
+function waysFrom(node) {
+  const ws = new Map();
+  for (const c of OUT[node]) if (c.k === 'conn') for (const e of OUT[c.b]) if (e.k === 'seg' && vis(e.w) && !ws.has(e.w.lb + e.w.grade)) ws.set(e.w.lb + e.w.grade, e.w);
+  return [...ws.values()].sort((a, b) => RANKG[a.grade] - RANKG[b.grade]);
+}
+function skiFrom(node, grades) {
+  const hubs = new Set(), seen = new Set([node]), st = [node];
+  while (st.length) {
+    const n = st.pop();
+    for (const e of OUT[n]) {
+      if (e.k === 'seg') { if (!grades.has(e.w.grade) || !vis(e.w)) continue; }
+      else if (e.k !== 'conn') continue;
+      if (seen.has(e.b)) continue; seen.add(e.b);
+      if (HN[e.b]) { hubs.add(e.b); continue; }
+      st.push(e.b);
+    }
+  }
+  return hubs;
+}
+const ALLG = new Set(['blue', 'red', 'black', 'itin']);
+function leadsTo(hubNode, way) {
+  const seg = EDGES.find(e => e.k === 'seg' && e.w === way && OUT[hubNode].some(c => c.k === 'conn' && c.b === e.a)) || EDGES.find(e => e.k === 'seg' && e.w === way);
+  const hs = skiFrom(seg.a, ALLG); hs.delete(hubNode);
+  return [...hs].map(n => HN[n]).sort((x, y) => (x.rank - y.rank) || (y.alt - x.alt)).slice(0, 3);
+}
+function runEnds(w) {
+  const segs = EDGES.filter(e => e.k === 'seg' && e.w === w);
+  const first = segs.reduce((a, e) => e.i0 < a.i0 ? e : a), last = segs.reduce((a, e) => e.i1 > a.i1 ? e : a);
+  const top = HN[first.a] || IN[first.a].map(c => c.k === 'conn' && HN[c.a]).find(Boolean) || nearHub(w.path[0][0], w.path[0][1]);
+  let bot = HN[last.b] || OUT[last.b].map(c => c.k === 'conn' && HN[c.b]).find(Boolean);
+  if (!bot) {
+    const end = w.path[w.path.length - 1];
+    bot = [...skiFrom(last.b, ALLG)].map(n => HN[n]).sort((x, y) => Math.hypot(x.x - end[0], x.y - end[1]) - Math.hypot(y.x - end[0], y.y - end[1]))[0] || nearHub(end[0], end[1]);
+  }
+  return { top, bot: bot.id === top.id ? null : bot };
+}
+function foodNear(x, y, r) { return NET.food.map(f => ({ f, d: Math.hypot(f.x - x, f.y - y) })).filter(o => o.d < r).sort((a, b) => a.d - b.d); }
+// what the route ends become after tapping "from here" or "to here"
+function nextEnds(kind, id) {
+  let from = S.from, to = S.to;
+  if (kind === 'to') { to = id; if (!from || from === id) from = id === S.base ? null : S.base; }
+  else { from = id; if (to === id) to = null; }
+  return { from, to };
+}
+function goHTML(toId, fromId, note) {
+  const t = nextEnds('to', toId), f = nextEnds('from', fromId);
+  return (note ? `<p class="gnote">${note}</p>` : '') + `<div class="go">
+    <button class="fr" data-g="from"${fromId ? '' : ' disabled'}><b>Route from here</b><small>${!fromId ? 'no station below this run' : f.to ? 'to ' + esc(HUB[f.to].name) : 'then pick where to go'}</small></button>
+    <button class="to" data-g="to"><b>Route to here</b><small>${t.from ? 'from ' + esc(HUB[t.from].name) : 'then pick a start'}</small></button></div>`;
+}
+function showSheet(html, toId, fromId) {
+  sheet.innerHTML = '<button class="x" aria-label="Close">×</button>' + html;
+  sheet.hidden = false; sheet.scrollTop = 0; $('#toast').hidden = true;
+  sheet.querySelector('.x').onclick = closeSheet;
+  sheet.querySelector('[data-g=to]').onclick = () => act('to', toId);
+  if (fromId) sheet.querySelector('[data-g=from]').onclick = () => act('from', fromId);
+  sheet.querySelectorAll('[data-f]').forEach(b => b.onclick = () => foodSheet(NET.food[+b.dataset.f]));
+  sheet.querySelectorAll('[data-h]').forEach(b => b.onclick = () => stationSheet(b.dataset.h, true));
+  renderPill();
+}
+function closeSheet() {
+  sheet.hidden = true; sel = null;
+  if (hl) { paintPistes(null); hl = false; }
+  renderPill();
+}
+function act(kind, id) {
+  const e = nextEnds(kind, id);
+  S.from = e.from; S.to = e.to; save(); closeSheet();
+  if (S.from && S.to) setView('nav');
+  else { renderNav(false); toast(kind === 'from' ? `Starting at ${HUB[id].name}. Now tap where you want to go.` : `Going to ${HUB[id].name}. Now tap where you start.`); }
+}
+const li = (dot, txt, meta) => `<li>${dot}<span>${txt}</span><span>${meta || ''}</span></li>`;
+const hubLink = h => `<button class="lnk" data-h="${h.id}">${esc(h.name)}</button>`;
+function stationSheet(id, flyNow) {
+  if (hl) { paintPistes(null); hl = false; }
+  sel = id; const h = HUB[id], n = h.node;
+  if (flyNow) focus(V(h.x, h.y, h.alt), 4);
+  const up = OUT[n].filter(e => e.k === 'lift'), dn = OUT[n].filter(e => e.k === 'down'), walk = OUT[n].filter(e => e.k === 'walk');
+  const runs = waysFrom(n), fn = foodNear(h.x, h.y, 0.45);
+  showSheet(`<h3>${esc(h.name)}</h3><p class="sub">${h.mine ? '' : '≈ '}${fa(h.alt)} · ${esc(SECT[h.sector])}</p>${goHTML(id, id)}
+    ${up.length ? '<h4>Lifts up</h4><ul>' + up.map(e => li('<i class="gd lift"></i>', `${esc(e.l.name)}${kn(e.l)} → ${hubLink(HN[e.b])}${e.closed ? ' (closed)' : ''}`, `${e.l.ride} min · ${hours(e.l)}`)).join('') + '</ul>' : ''}
+    ${runs.length ? '<h4>Runs from here</h4><ul>' + runs.map(w => { const to = leadsTo(n, w); return li(`<i class="gd ${w.grade}"></i>`, esc(w.lb), (to.length ? 'to ' + to.map(x => esc(x.name)).join(', ') : 'joins other runs') + (w.grade === 'itin' ? ' · ungroomed' : '')); }).join('') + '</ul>' : ''}
+    ${dn.length ? '<h4>Ride down</h4><ul>' + dn.map(e => li('<i class="gd lift"></i>', `${esc(e.l.name)} → ${hubLink(HN[e.b])}`, `${e.l.ride} min · last ${e.l.line === 'ggb' ? 'train: check' : (DOWNCLOSE[e.l.my] || e.l.close || 'not listed')}`)).join('') + '</ul>' : ''}
+    ${fn.length ? '<h4>Eat nearby</h4><ul>' + fn.slice(0, 4).map(o => li('<i class="gd food"></i>', `<button class="lnk" data-f="${NET.food.indexOf(o.f)}">${esc(o.f.name)}</button>`, Math.max(50, Math.round(o.d * 20) * 50) + ' m')).join('') + '</ul>' : ''}
+    ${walk.length ? '<h4>Walk</h4><ul>' + walk.map(e => li('<i class="gd walk"></i>', hubLink(HN[e.b]), e.m + ' min')).join('') + '</ul>' : ''}`, id, id);
+}
+function runSheet(w) {
+  sel = null;
+  const { top, bot } = runEnds(w), to = leadsTo(top.node, w);
+  showSheet(`<h3>${esc(w.lb)}</h3><p class="sub"><i class="gd ${w.grade}"></i> ${cap(GNAME[w.grade])} · ${w.km} km · −${Math.max(0, w.drop).toLocaleString('en-US')} m · about ${Math.max(1, Math.round(w.km / SPEED[w.grade] * 60))} min</p>
+    ${goHTML(top.id, bot && bot.id, `“To here” takes you to the top of the run at <b>${esc(top.name)}</b>${bot ? `; “from here” starts at the bottom, <b>${esc(bot.name)}</b>` : ''}.`)}
+    <p>Starts near ${hubLink(top)}${to.length ? ' and leads to ' + to.map(hubLink).join(', ') : ''}.${w.grade === 'itin' ? ' Ungroomed and not patrolled like a piste; routes never use it.' : ''}</p>`, top.id, bot && bot.id);
+  paintPistes(id => id === w.id ? 1 : 0.35); hl = true;
+}
+function liftSheet(l) {
+  sel = null;
+  const a = HN[l.a], b = HN[l.b];
+  showSheet(`<h3>${esc(l.name)}</h3><p class="sub">${cap(KNAME[l.kind])} · ${l.ride} min · ${esc(cap(hours(l)))}</p>
+    ${goHTML(a.id, b.id, `“To here” takes you to the bottom station, <b>${esc(a.name)}</b>; “from here” starts at the top, <b>${esc(b.name)}</b>.`)}
+    <p>${hubLink(a)} ${fa(a.alt)} → ${hubLink(b)} ${fa(b.alt)}.${l.down ? ' You can also ride it down.' : ''}${l.italy ? ' Italian lift: hours are not in the Zermatt timetable.' : ''}${l.note && !l.note.startsWith('CLOSED') ? ' ' + esc(l.note) + '.' : ''}</p>`, a.id, b.id);
+}
+function foodSheet(f) {
+  sel = null;
+  const h = nearHub(f.x, f.y), dh = Math.round(Math.hypot(h.x - f.x, h.y - f.y) * 100) * 10;
+  let bw = null, bd = 1e9;
+  for (const w of WAY) if (vis(w) && w.grade !== 'itin') for (const q of w.path) { const d = (q[0] - f.x) ** 2 + (q[1] - f.y) ** 2; if (d < bd) { bd = d; bw = w; } }
+  const web = /^https?:\/\//i.test(f.web) ? f.web : '';
+  showSheet(`<h3>${esc(f.name)}</h3><p class="sub">${esc(f.kind)} · ≈ ${fa(f.alt)}${f.cuisine ? ' · ' + esc(f.cuisine) : ''}</p>
+    ${goHTML(h.id, h.id, dh < 80 ? `Routes use <b>${esc(h.name)}</b>, right next to it.` : `Routes use the nearest station, <b>${esc(h.name)}</b>, about ${dh} m away.`)}
+    <ul>${bw && bd < 0.04 ? li(`<i class="gd ${bw.grade}"></i>`, `By the run <b>${esc(bw.lb)}</b>`) : ''}
+    ${f.hours ? li('<i class="gd walk"></i>', 'Hours: ' + esc(f.hours)) : ''}
+    ${f.phone ? li('<i class="gd walk"></i>', `Phone: <a href="tel:${esc(f.phone.replace(/[^\d+]/g, ''))}">${esc(f.phone)}</a>`) : ''}
+    ${web ? li('<i class="gd walk"></i>', `<a href="${esc(web)}" target="_blank" rel="noopener">${esc(web.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''))}</a>`) : ''}</ul>
+    ${f.hours ? '' : '<p class="gnote">Opening hours aren’t listed. Check before you go, and book ahead for the popular huts.</p>'}`, h.id, h.id);
+}
+let toastT = 0;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; $('#rpill').hidden = true; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; renderPill(); }, 4500); }
+function renderPill() {
+  const p = $('#rpill');
+  p.hidden = !(CUR && sheet.hidden && $('#toast').hidden);
+  if (p.hidden) return;
+  p.innerHTML = `<span class="ico">${SVG.flag}</span><span><b>To ${esc(HUB[S.to].name)}</b><small>${dur(CUR.t1 - CUR.t0)} · from ${esc(HUB[S.from].name)}</small></span><span class="gob">Go</span>`;
+}
+
+/* ---------- Navigate tab ---------- */
+let CUR = null;
+function warns(r) {
+  const w = [];
+  if (r.italy) w.push('Italian lift hours are not in the Zermatt timetable. Check them in Cervinia, and head back towards Testa Grigia early in the afternoon.');
+  if (r.steps.some(s => s.k === 'down' && s.e.l.my === 'L21')) w.push('The Glacier Ride II descent to Testa Grigia is not included in 1–2 day passes.');
+  if (r.unknown && !r.italy) w.push('Some lifts on this route have no hours in the timetable extract; they are assumed open.');
+  if (r.t1 > toMin('16:30')) w.push(`You finish at ${hm(r.t1)}, near the end of the lift day — most lifts close between 15:30 and 17:00.`);
+  return w.length ? '<div class="warn">' + w.map(x => `<p>${esc(x)}</p>`).join('') + '</div>' : '';
+}
+function stepHTML(s, k) {
+  const end = HN[s.b], B = end ? `<b>${esc(end.name)}</b>` : '';
+  let ic, ti, me, extra = '';
+  if (s.k === 'piste') {
+    const gs = s.groups;
+    ic = `<span class="ico ${s.grade}">${SVG.ski}</span>`;
+    me = `${s.km.toFixed(1)} km · −${Math.max(0, Math.round(s.drop)).toLocaleString('en-US')} m · ~${dur(s.t1 - s.t0)}`;
+    if (gs.length <= 1) ti = `Ski ${gs[0] ? runTag(gs[0]) : ''}${end ? ' to ' + B : ''}`;
+    else {
+      ti = `Ski to ${B || 'the next lift'}`;
+      extra = '<ol class="turns">' + gs.map((g, i) => `<li>${arrow(i ? g.turn : 0)}<span>${i ? turnWords(g.turn, g.stay) : 'Start on'} ${runTag(g)}</span></li>`).join('') + '</ol>';
+    }
+  } else if (s.k === 'walk') { ic = `<span class="ico walk">${SVG.walk}</span>`; ti = `Walk to ${B}`; me = `${s.e.m} min`; }
+  else {
+    const l = s.e.l, w = s.board - s.t0;
+    ic = `<span class="ico">${SVG.lift}</span>`;
+    ti = s.k === 'lift' ? `Take the <b>${esc(l.name)}</b>${kn(l)}` : `Ride the <b>${esc(l.name)}</b> down`;
+    me = `to ${esc(end.name)}` + (s.edges.length > 1 ? ' via ' + s.edges.slice(0, -1).map(e => esc(HN[e.b].name)).join(', ') : '') + ` · ${dur(s.t1 - s.board)} ride` + (w >= 1 ? ` · ${l.line === 'ggb' ? 'train at ' + hm(s.board) : w > 3 ? 'waits until ' + hm(s.board) : 'wait ~' + Math.round(w) + ' min'}` : '') + (!l.open && l.line !== 'ggb' ? ' · hours not listed' : '');
+  }
+  return `<li class="st" data-k="${k}">${ic}<div><p class="ti">${ti}</p><p class="me">${me}</p>${extra}</div><time>${hm(s.t0)}</time></li>`;
+}
+function profileData(r) {
+  const segs = [];
+  for (const s of r.steps) {
+    const A = NODES[s.a][2];
+    if (s.k === 'piste') {
+      const pts = [[s.t0, A]]; let t = s.t0;
+      for (const e of s.edges) { t += e.k === 'seg' ? e.km / SPEED[e.w.grade] * 60 : 0.2; pts.push([t, NODES[e.b][2]]); }
+      segs.push({ c: s.grade, pts });
+    } else if (s.k === 'walk') segs.push({ c: 'walk', pts: [[s.t0, A], [s.t1, NODES[s.b][2]]] });
+    else {
+      if (s.board > s.t0) segs.push({ c: 'wait', pts: [[s.t0, A], [s.board, A]] });
+      const pts = [[s.board, A]]; let t = s.board;
+      for (const e of s.edges) { t += e.l.ride; pts.push([t, NODES[e.b][2]]); }
+      segs.push({ c: 'lift', pts });
+    }
+  }
+  return segs;
+}
+const PC = { blue: '#1d6ee0', red: '#de2430', black: 'var(--black)', itin: 'var(--itin)', lift: 'var(--acc)', wait: 'var(--muted)', walk: 'var(--muted)' };
+function drawProfile(svg) {
+  const d = svg._d; if (!d) return;
+  const w = svg.clientWidth || 340, h = svg.clientHeight || 96, L = 36, R = 6, T = 14, Bm = 20;
+  const all = d.segs.flatMap(s => s.pts);
+  if (!all.length) return;
+  const t0 = d.t0, t1 = d.t1, a0 = Math.min(...all.map(p => p[1])), a1 = Math.max(...all.map(p => p[1]));
+  const lo = Math.floor((a0 - 100) / 500) * 500, hi = Math.ceil((a1 + 100) / 500) * 500;
+  const X = t => L + (t - t0) / Math.max(1, t1 - t0) * (w - L - R), Y = a => T + (hi - a) / (hi - lo) * (h - T - Bm);
+  let g = '';
+  for (let a = lo; a <= hi; a += (hi - lo) > 1500 ? 1000 : 500) g += `<line x1="${L}" x2="${w - R}" y1="${Y(a)}" y2="${Y(a)}" stroke="var(--line)"/><text x="${L - 5}" y="${Y(a) + 4}" text-anchor="end">${(a / 1000).toFixed(1)}k</text>`;
+  g += `<text x="${L}" y="${h - 3}">${hm(t0)}</text><text x="${w - R}" y="${h - 3}" text-anchor="end">${hm(t1)}</text>`;
+  for (const s of d.segs) g += `<polyline fill="none" stroke="${PC[s.c]}" stroke-width="${s.c === 'lift' ? 2.5 : s.c === 'wait' || s.c === 'walk' ? 2 : 3.5}" ${s.c === 'wait' || s.c === 'walk' ? 'stroke-dasharray="3 4"' : ''} stroke-linejoin="round" stroke-linecap="round" points="${s.pts.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}"/>`;
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.innerHTML = g;
+}
+const pro = new ResizeObserver(es => es.forEach(e => drawProfile(e.target)));
+const QUICK = ['mgp', 'cer', 'gob', 'gor', 'rot', 'sch', 'tst', 'sun', 'fur'];
+function renderNav(fit) {
+  syncEnds();
+  const box = $('#list');
+  CUR = null; clearRoute();
+  if (!S.from || !S.to || S.from === S.to) {
+    const missing = !S.from ? 'start' : 'destination';
+    box.innerHTML = `<div class="empty"><h2>${!S.from ? 'Where do you start?' : 'Where to?'}</h2><p>Tap a place on the Map tab and choose “Route ${!S.from ? 'from' : 'to'} here”, or pick a ${missing}:</p>
+      <div class="quick">${QUICK.filter(id => HUB[id] && id !== S.from && id !== S.to).map(id => `<button data-q="${id}"><span>${esc(HUB[id].name)}</span><small>${fa(HUB[id].alt)}</small></button>`).join('')}</div></div>`;
+    box.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (!S.from) S.from = b.dataset.q; else S.to = b.dataset.q; save(); renderNav(true); });
+    renderPill(); return;
+  }
+  const r = route(S.from, S.to, toMin(S.start));
+  if (!r) {
+    box.innerHTML = `<div class="empty"><h2>No route</h2><p>There is no way from ${esc(HUB[S.from].name)} to ${esc(HUB[S.to].name)} using ${S.filter === 'b' ? 'blue runs only' : S.filter === 'br' ? 'blue and red runs' : 'these runs'} when starting at ${esc(S.start)}. Try allowing more runs or an earlier start.</p></div>`;
+    renderPill(); return;
+  }
+  CUR = r;
+  box.innerHTML = `<div class="sum"><b>${dur(r.t1 - r.t0)}</b><span>${hm(r.t0)} → ${hm(r.t1)}</span></div>
+    <div class="facts"><span>${r.ski.toFixed(1)} km skiing</span><span>${r.lifts} lift${r.lifts === 1 ? '' : 's'}</span><span>−${Math.round(r.drop).toLocaleString('en-US')} m</span><span>top ${fa(r.top)}</span></div>
+    <svg class="prof" role="img" aria-label="Altitude profile"></svg>
+    <ol class="steps"><li class="st" data-k="-1"><span class="ico a"></span><div><p class="ti">Start at <b>${esc(HUB[S.from].name)}</b></p><p class="me">${fa(HUB[S.from].alt)}</p></div><time>${hm(r.t0)}</time></li>
+    ${r.steps.map(stepHTML).join('')}
+    <li class="st" data-k="${r.steps.length}"><span class="ico">${SVG.flag}</span><div><p class="ti">Arrive at <b>${esc(HUB[S.to].name)}</b></p><p class="me">${fa(HUB[S.to].alt)}</p></div><time>${hm(r.t1)}</time></li></ol>
+    ${warns(r)}<p class="foot">Runs and lifts © OpenStreetMap contributors, fitted to a modelled relief. Turn directions are approximate. Lift hours: Zermatt Bergbahnen timetable, 28 Nov–29 Jan. Check the official piste map on the day.</p>`;
+  const svg = box.querySelector('svg.prof'); svg._d = { segs: profileData(r), t0: r.t0, t1: r.t1 }; pro.observe(svg); drawProfile(svg);
+  box.querySelectorAll('.st').forEach(el => el.onclick = () => focusStep(+el.dataset.k, false));
+  showRoute(r);
+  if (fit && S.view === 'nav') fitView(r.pts, viewDir());
+  renderPill();
+}
+function focusStep(k, scroll) {
+  if (!CUR) return;
+  const s = CUR.steps[k];
+  if (s) fitView(stepPts(s), viewDir(), false, 1.6);
+  else { const h = HUB[k < 0 ? S.from : S.to]; focus(V(h.x, h.y, h.alt), 2.2); }
+  document.querySelectorAll('.st').forEach(el => el.classList.toggle('on', +el.dataset.k === k));
+  if (scroll) document.querySelector(`.st[data-k="${k}"]`)?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+}
+function opts(selEl, val, ph) {
+  const groups = {};
+  for (const h of NET.hubs) (groups[h.sector] ||= []).push(h);
+  selEl.innerHTML = `<option value="">${ph}</option>` + ['village', 'rothorn', 'gornergrat', 'glacier', 'cervinia'].filter(k => groups[k]).map(k => `<optgroup label="${esc(SECT[k])}">${groups[k].sort((a, b) => (a.rank > 3) - (b.rank > 3) || a.name.localeCompare(b.name)).map(h => `<option value="${h.id}">${esc(h.name)} · ${h.alt.toLocaleString('en-US')} m</option>`).join('')}</optgroup>`).join('');
+  selEl.value = val || '';
+}
+function syncEnds() {
+  $('#from').value = S.from || ''; $('#to').value = S.to || '';
+  $('#filter').value = S.filter; $('#prefer').value = S.prefer; $('#start').value = S.start;
+  $('#clear').hidden = !S.to;
+}
+
+/* ---------- views ---------- */
+function setView(v) {
+  S.view = v; save();
+  $('#app').dataset.view = v;
+  document.querySelectorAll('#bar button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === v));
+  if (v === 'nav') { sheet.hidden = true; sel = null; if (hl) { paintPistes(null); hl = false; } $('#toast').hidden = true; }
+  resize(); applyView();
+  if (v === 'nav') renderNav(true);
+  else { renderPill(); const s = curSph(); if (s.radius < 3.5) flyTo(controls.target.clone(), offsetAt(4, s.phi, s.theta)); }
+}
+
+/* ---------- search & controls ---------- */
+function bindSearch() {
+  const q = $('#q'), res = $('#qres');
+  const items = [...NET.hubs.map(h => ({ n: h.name, sub: h.alt.toLocaleString('en-US') + ' m · station', go: () => stationSheet(h.id, true) })),
+    ...NET.food.map((f, k) => ({ n: f.name, sub: f.kind, go: () => { focus(FOODV[k], 3); foodSheet(f); } })),
+    ...NET.peaks.map(p => ({ n: p.name, sub: p.alt.toLocaleString('en-US') + ' m · peak', go: () => { closeSheet(); focus(V(p.x, p.y, p.alt), 6); } })),
+    ...[...new Map(WAY.filter(w => w.name || w.ref).map(w => [w.lb + w.grade, w])).values()].map(w => ({ w, n: w.lb, sub: GNAME[w.grade] + ' run', go: () => { const m = w.path[Math.floor(w.path.length / 2)]; focus(V(m[0], m[1], m[2]), 3.5); runSheet(w); } }))];
+  const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const done = () => { q.value = ''; res.innerHTML = ''; q.blur(); };
+  const draw = () => {
+    const v = norm(q.value.trim());
+    const hits = v ? items.filter(i => (!i.w || vis(i.w)) && norm(i.n).includes(v)).slice(0, 10) : [];
+    res.innerHTML = hits.map((h, k) => `<li><button data-k="${k}"><span>${esc(h.n)}</span><small>${esc(h.sub)}</small></button></li>`).join('');
+    res.querySelectorAll('button').forEach(b => b.onclick = () => { hits[+b.dataset.k].go(); done(); });
+    return hits;
+  };
+  q.addEventListener('input', draw);
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') { const h = draw(); if (h[0]) { h[0].go(); done(); } } if (e.key === 'Escape') done(); });
+}
+function applyLayers() {
+  document.querySelectorAll('#chips [data-l]').forEach(b => b.setAttribute('aria-pressed', S.layers[b.dataset.l] !== false));
+  $('#chips [data-l=itin]').hidden = S.mode !== 'adv';
+  $('#mchip').setAttribute('aria-pressed', S.mode === 'adv');
+  applyView();
+}
+function bindUI() {
+  opts($('#from'), S.from, 'Choose a start…'); opts($('#to'), S.to, 'Choose a destination…');
+  $('#from').onchange = e => { S.from = e.target.value || null; save(); renderNav(true); };
+  $('#to').onchange = e => { S.to = e.target.value || null; save(); renderNav(true); };
+  $('#swap').onclick = () => { [S.from, S.to] = [S.to, S.from]; save(); renderNav(true); };
+  $('#clear').onclick = () => { S.to = null; save(); renderNav(false); };
+  $('#filter').onchange = e => { S.filter = e.target.value; save(); renderNav(true); };
+  $('#prefer').onchange = e => { S.prefer = e.target.value; save(); renderNav(true); };
+  $('#start').onchange = e => { if (e.target.value) { S.start = e.target.value; save(); renderNav(false); } };
+  document.querySelectorAll('#bar button').forEach(b => b.onclick = () => setView(b.dataset.v));
+  $('#nfit').onclick = () => { if (CUR) { fitView(CUR.pts, viewDir()); document.querySelectorAll('.st.on').forEach(el => el.classList.remove('on')); } };
+  $('#rpill').onclick = () => setView('nav');
+  document.querySelectorAll('#chips [data-l]').forEach(b => b.onclick = () => { const k = b.dataset.l; S.layers[k] = S.layers[k] === false; save(); applyLayers(); });
+  $('#mchip').onclick = () => { S.mode = S.mode === 'adv' ? 'basic' : 'adv'; save(); if (hl) closeSheet(); buildPistes(); applyLayers(); };
+  $('#zin').onclick = () => { const s = curSph(); flyTo(controls.target.clone(), offsetAt(Math.max(0.8, s.radius * 0.65), s.phi, s.theta)); };
+  $('#zout').onclick = () => { const s = curSph(); flyTo(controls.target.clone(), offsetAt(Math.min(42, s.radius * 1.5), s.phi, s.theta)); };
+  $('#tilt').onclick = () => { const s = curSph(); const top = s.phi > 0.2; flyTo(controls.target.clone(), offsetAt(s.radius * (top ? 1.15 : 0.9), top ? 0.02 : 0.95, s.theta)); $('#tilt').textContent = top ? '3D' : '2D'; };
+  $('#home').onclick = () => { home(false); $('#tilt').textContent = '2D'; };
+  bindSearch(); applyLayers();
+}
+
+(async () => {
+  try {
+    const [nb, tb, xb] = await Promise.all([grab('data/net.json'), grab('data/terrain.json'), grab('data/texture.jpg')]);
+    NET = JSON.parse(await nb.text()); HT = JSON.parse(await tb.text()); G = NET.grid;
+    const img = new Image(); img.src = URL.createObjectURL(xb); await img.decode();
+    const tex = new THREE.Texture(img); tex.needsUpdate = true;
+    buildGraph(); initGL(tex); makeLabels(); bindPick(); bindUI();
+    $('#load').remove();
+    $('#app').dataset.view = S.view;
+    home(true);
+    renderNav(false);
+    setView(S.view);
+    requestAnimationFrame(tick);
+  } catch (e) {
+    $('#load').innerHTML = '<p>The map could not load. Reload the page to try again.</p>';
+    console.error(e);
+  }
+})();
+}
+</script>
+<script>
+// keep a copy of the app on the phone so it opens without signal on the mountain
+if ('serviceWorker' in navigator && location.protocol !== 'file:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('offline copy unavailable', e)));
+</script>
+</body>
+</html>
