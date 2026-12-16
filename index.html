@@ -1430,7 +1430,16 @@ function bindUI() {
 </script>
 <script>
 // keep a copy of the app on the phone so it opens without signal on the mountain
-if ('serviceWorker' in navigator && location.protocol !== 'file:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('offline copy unavailable', e)));
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const updating = !!navigator.serviceWorker.controller;   // a saved copy is running, so a new worker means an update
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating && !reloaded) { reloaded = true; location.reload(); } });
+  // browsers only look for a new version now and then, so ask on every open and every return to the app
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(e => console.warn('offline copy unavailable', e)));
+}
 </script>
 </body>
 </html>
