@@ -95,6 +95,7 @@ button{cursor:pointer}
 .racts button{height:36px;border:0;background:none;padding:0 4px;font-size:15px;font-weight:600;color:var(--muted)}
 .racts #done{color:var(--acc)}
 .racts button[hidden]{visibility:hidden;display:block}
+.racts[hidden]{display:none}
 </style>
 <header id="rhead" data-open="true">
 <button id="rmini" aria-expanded="false" aria-label="Change start or destination"><span class="pin a"></span><span class="nm" id="mfrom"></span><span class="ar">→</span><span class="pin b"></span><span class="nm" id="mto"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -217,6 +218,7 @@ svg.prof text{font:500 12.5px Barlow,sans-serif;fill:var(--muted)}
 .empty{padding:20px 16px}
 .empty h2{margin:0 0 4px;font:700 26px var(--cond)}
 .empty p{margin:0 0 12px;color:var(--muted)}
+.qonly{padding:12px 16px 20px}
 .quick{display:flex;flex-wrap:wrap;gap:8px}
 .quick button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--soft);padding:6px 14px;text-align:left;display:grid}
 .quick small{color:var(--muted);font-size:13px}
@@ -1281,6 +1283,7 @@ function setHead(open) {
   const show = open || !hasRoute();
   $('#rhead').dataset.open = show; $('#rmini').setAttribute('aria-expanded', show);
   $('#done').hidden = !hasRoute(); $('#clear').hidden = !S.to;
+  $('.racts').hidden = !hasRoute() && !S.to;
 }
 function renderNav(fit) {
   syncEnds();
@@ -1293,9 +1296,7 @@ function renderNav(fit) {
     if (msg) { box.innerHTML = `<div class="empty"><h2>${msg[0]}</h2><p>${msg[1]}</p></div>`; renderPill(); return; }
   }
   if (!S.from || !S.to || S.from === S.to) {
-    const missing = !S.from ? 'start' : 'destination';
-    box.innerHTML = `<div class="empty"><h2>${!S.from ? 'Where do you start?' : 'Where to?'}</h2><p>Tap a place on the Map tab and choose “Route ${!S.from ? 'from' : 'to'} here”, or pick a ${missing}:</p>
-      <div class="quick">${QUICK.filter(id => HUB[id] && id !== S.from && id !== S.to).map(id => `<button data-q="${id}"><span>${esc(HUB[id].name)}</span><small>${fa(HUB[id].alt)}</small></button>`).join('')}</div></div>`;
+    box.innerHTML = `<div class="qonly"><div class="quick">${QUICK.filter(id => HUB[id] && id !== S.from && id !== S.to).map(id => `<button data-q="${id}"><span>${esc(HUB[id].name)}</span><small>${fa(HUB[id].alt)}</small></button>`).join('')}</div></div>`;
     box.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (!S.from) S.from = b.dataset.q; else S.to = b.dataset.q; save(); headOpen = false; renderNav(true); });
     renderPill(); return;
   }
