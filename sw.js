@@ -1,5 +1,5 @@
 // Offline copy of the app. Change VERSION whenever you upload new files, so phones fetch the update.
-const VERSION = 'ski-zermatt-v8';
+const VERSION = 'ski-zermatt-v9';
 const FILES = ['./', "net.json", "terrain.json", "texture.jpg", "warp.json", "barlow-latin-400-normal.woff2", "barlow-latin-500-normal.woff2", "barlow-latin-600-normal.woff2", "barlow-semi-condensed-latin-500-normal.woff2", "barlow-semi-condensed-latin-600-normal.woff2", "barlow-semi-condensed-latin-700-normal.woff2", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "index.html", "OrbitControls.js", "Line2.js", "LineGeometry.js", "LineMaterial.js", "LineSegments2.js", "LineSegmentsGeometry.js", "three.min.js", "manifest.webmanifest"];
 
 self.addEventListener('install', e => {

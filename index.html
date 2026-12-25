@@ -104,7 +104,8 @@ button{cursor:pointer}
 #vlist button{min-height:76px;border-radius:14px;border:1px solid var(--line);background:var(--soft);padding:8px 18px;text-align:left;font:700 22px/1.15 var(--cond)}
 #vlist small{display:block;font:400 15px Barlow,system-ui,sans-serif;color:var(--muted)}
 .vbar{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.vbar button{height:76px;border-radius:16px;border:1px solid var(--line);background:var(--soft);font-size:18px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px}
+#voice.live .vbar{grid-template-columns:1fr 2.4fr}#voice.live{cursor:pointer}
+.vbar button{height:92px;border-radius:16px;border:1px solid var(--line);background:var(--soft);font-size:18px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px}
 #vmic{background:var(--acc2);border-color:var(--acc2);color:#fff}#vmic.live svg{animation:blink 1s infinite}
 #plist{flex:1;overflow:auto;overscroll-behavior:contain;padding:0 0 calc(16px + env(safe-area-inset-bottom))}
 #plist h4{margin:0;padding:14px 16px 4px;font:600 14px var(--cond);color:var(--muted)}
@@ -1467,20 +1468,42 @@ function openVoice(end) {
   VOICE.end = end; $('#voice').hidden = false; $('#pq').blur();
   startVoice();
 }
-function vState(title, on) { VOICE.on = on; $('#vtitle').textContent = title; $('#vmic').classList.toggle('live', on); $('#vmic').lastElementChild.textContent = on ? 'Listening' : 'Say it again'; }
+function vState(title, on) { VOICE.on = on; $('#vtitle').textContent = title; $('#vmic').classList.toggle('live', on); $('#vmic').lastElementChild.textContent = on ? 'Stop' : 'Say it again'; $('#voice').classList.toggle('live', on); }
 function startVoice() {
-  stopVoice(); VOICE.alts = []; $('#vheard').textContent = VOICE.end === 'to' ? 'Try “Sunnegga”, “run 52” or “from Gant to Furi”' : 'Say a station, run or restaurant'; $('#vlist').innerHTML = '';
+  stopVoice(); VOICE.alts = []; $('#vheard').textContent = VOICE.end === 'to' ? 'Say “Sunnegga”, “run 52” or “from Gant to Furi”, then tap to stop' : 'Say a station, run or restaurant, then tap to stop'; $('#vlist').innerHTML = '';
+  VOICE.done = []; VOICE.ending = false;
   if (window.skiVoice) { vState('Listening…', true); window.skiVoice.start(phrases()); return; }
   if (!Recog) return voiceFailed('unsupported');
-  const r = VOICE.rec = new Recog();
-  r.lang = navigator.language || 'en-US'; r.interimResults = true; r.maxAlternatives = 5; r.continuous = false;
-  r.onresult = e => { if (r !== VOICE.rec) return; const last = e.results[e.results.length - 1]; heard([...last].map(a => a.transcript), last.isFinal); };
-  r.onerror = e => { if (r === VOICE.rec) voiceFailed(e.error); };
-  r.onend = () => { if (r === VOICE.rec && VOICE.on) VOICE.alts.length ? heard(VOICE.alts, true) : voiceFailed('no-speech'); };
-  vState('Listening…', true);
-  try { r.start(); } catch (e) { return voiceFailed('unsupported'); }
-  VOICE.timer = setTimeout(() => voiceFailed('silent'), 9000);   // some iPhones open the mic but never answer
+  vState('Listening…', true); hearMore();
 }
+// browsers stop by themselves after a pause: keep what was said and carry on until you tap Stop
+function hearMore() {
+  const r = VOICE.rec = new Recog(), began = performance.now(); let now = [];
+  r.lang = navigator.language || 'en-US'; r.interimResults = true; r.maxAlternatives = 5; r.continuous = true;
+  r.onresult = e => {
+    if (r !== VOICE.rec) return;
+    const parts = [...e.results].map(x => [...x].map(a => a.transcript.trim())), most = Math.max(...parts.map(x => x.length));
+    now = Array.from({ length: most }, (_, k) => parts.map(x => x[k] ?? x[0]).join(' '));
+    heard(now.map(t => [...VOICE.done, t].join(' ')), false);
+    if (VOICE.ending && e.results[e.results.length - 1].isFinal) useHeard();
+  };
+  r.onerror = e => { if (r === VOICE.rec && e.error !== 'no-speech' && e.error !== 'aborted') voiceFailed(e.error); };
+  r.onend = () => {
+    if (r !== VOICE.rec || !VOICE.on) return;
+    if (VOICE.ending) return useHeard();
+    if (now[0]) VOICE.done.push(now[0]);
+    setTimeout(() => { if (r === VOICE.rec && VOICE.on && !VOICE.ending) hearMore(); }, performance.now() - began < 500 ? 500 : 50);
+  };
+  try { r.start(); } catch (e) { voiceFailed('unsupported'); }
+}
+// second tap: stop recording and use what was said
+function finishVoice() {
+  if (!VOICE.on || VOICE.ending) return;
+  VOICE.ending = true; $('#vtitle').textContent = 'One moment…';
+  if (window.skiVoice) window.skiVoice.finish(); else try { VOICE.rec.stop(); } catch (e) {}
+  VOICE.timer = setTimeout(useHeard, window.skiVoice ? 2500 : 1500);   // the last words can arrive just after stopping
+}
+function useHeard() { if (VOICE.on) VOICE.alts.length ? heard(VOICE.alts, true) : voiceFailed('no-speech'); }
 function stopVoice() {
   clearTimeout(VOICE.timer); VOICE.on = false;
   if (window.skiVoice) window.skiVoice.stop();
@@ -1491,8 +1514,7 @@ function heard(alts, final) {
   if (!VOICE.on) return;
   alts = alts.filter(a => a && a.trim()); if (!alts.length) { if (final) voiceFailed('no-speech'); return; }
   VOICE.alts = alts; $('#vheard').textContent = '“' + alts[0].trim() + '”';
-  clearTimeout(VOICE.timer);
-  if (!final) { VOICE.timer = setTimeout(() => heard(VOICE.alts, true), 2500); return; }
+  if (!final) return;
   stopVoice();
   const u = understand(alts);
   if (u.from ? sure(u.from) && sure(u.to) : sure(u.to)) return useVoice(u.to[0].i, u.from && u.from[0].i, u.way);
@@ -1504,7 +1526,13 @@ function heard(alts, final) {
 }
 function voiceFailed(why) {
   stopVoice();
-  if (why === 'no-speech' || why === 'aborted') return vState('I didn’t hear anything', false);
+  if (why === 'no-speech' || why === 'aborted') {
+    if (!window.SKI_APP) {   // some iPhones open the mic but never pass the words on
+      $('#vlist').innerHTML = '<button>Use the keyboard<small>Type, or tap the keyboard’s own mic</small></button>';
+      $('#vlist').firstElementChild.onclick = () => voiceFailed('unsupported');
+    }
+    return vState('I didn’t hear anything', false);
+  }
   if (why === 'offline' || why === 'network') { $('#vheard').textContent = 'Speech needs a signal on this phone right now. You can still type.'; return vState('Voice isn’t available', false); }
   if (why === 'not-allowed' && window.SKI_APP) { $('#vheard').textContent = 'Allow Microphone and Speech Recognition for Ski Zermatt in Settings.'; return vState('Voice is blocked', false); }
   // the web app on some iPhones: hand over to the keyboard's own mic, which this search understands by sound
@@ -1617,7 +1645,9 @@ function bindUI() {
   $('#from').onclick = () => openPicker('from'); $('#to').onclick = () => openPicker('to');
   $('#pcancel').onclick = closePicker;
   $('#mic').onclick = () => openVoice('to'); $('#pmic').onclick = () => openVoice(pickEnd);
-  $('#vmic').onclick = () => { if (!VOICE.on) startVoice(); }; $('#vcancel').onclick = closeVoice;
+  $('#voice').onclick = e => {   // while recording, a tap anywhere but Cancel stops it
+    if (e.target.closest('#vcancel')) closeVoice(); else if (VOICE.on) finishVoice(); else if (e.target.closest('#vmic')) startVoice();
+  };
   $('#pq').addEventListener('input', () => { drawPicker(); $('#plist').scrollTop = 0; });
   $('#pq').addEventListener('keydown', e => { if (e.key === 'Enter' && norm(e.target.value) && pickHits[0]) choosePlace(pickHits[0]); if (e.key === 'Escape') closePicker(); });
   $('#swap').onclick = () => { if (S.from === 'gps') { S.from = S.to; S.to = locHub() ? locHub().id : null; } else { [S.from, S.to] = [S.to, S.from]; [S.fromTag, S.toTag] = [S.toTag, S.fromTag]; } save(); renderNav(true); };
